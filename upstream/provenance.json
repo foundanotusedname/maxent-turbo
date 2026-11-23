@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/mrmaxent/Maxent",
+  "commit": "963d0114e05a39f92f832dfbe800c22442d9d8a6",
+  "archive_url": "https://codeload.github.com/mrmaxent/Maxent/zip/963d0114e05a39f92f832dfbe800c22442d9d8a6",
+  "archive_sha256": "ba467ff90139f0e882908a828f96522bebf41dfd90f2db4524d615b5695f1449",
+  "bytes": 14514685,
+  "extracted_root": "upstream/Maxent",
+  "excluded_directories": [
+    "ArchivedReleases"
+  ],
+  "files_extracted": 302,
+  "retrieved_on": "2026-11-10",
+  "distribution_jar_matches_archived_3_4_4": true,
+  "archived_jar_entry": "Maxent-963d0114e05a39f92f832dfbe800c22442d9d8a6/ArchivedReleases/3.4.4/maxent.jar",
+  "distribution_jar_sha256": "4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e",
+  "source_build_verified": true,
+  "source_build_verification": {
+    "build_report": "build/original/build-report.json",
+    "regression_report": "analysis/round1/regression-20261111-000420/report.json",
+    "temporary_build_repair": "Four Extractor background-storage sites aligned from float arrays to double arrays to match Rc and release bytecode; snapshot remains unchanged."
+  }
+}

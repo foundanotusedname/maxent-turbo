@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "outputDirectory": "D:/maxent-work/jobs/matrix-example",
+  "memoryBudgetMiB": 768,
+  "parallelism": 4,
+  "outputScale": "cloglog",
+  "inputVerification": "blocks",
+  "scenarios": [
+    {
+      "id": "current",
+      "layers": {
+        "bio01": "D:/maxent-work/data/climate/current/bio01.tif",
+        "bio12": "D:/maxent-work/data/climate/current/bio12.tif"
+      }
+    },
+    {
+      "id": "ssp245-2050",
+      "layers": {
+        "bio01": "D:/maxent-work/data/climate/ssp245-2050/bio01.tif",
+        "bio12": "D:/maxent-work/data/climate/ssp245-2050/bio12.tif"
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "species-a",
+      "package": "D:/maxent-work/models/species-a"
+    }
+  ],
+  "products": [
+    {
+      "id": "mean",
+      "kind": "continuous",
+      "statistic": "mean",
+      "codec": "deflate",
+      "predictor": 3
+    },
+    {
+      "id": "binary_p10",
+      "kind": "binary",
+      "statistic": "mean",
+      "codec": "deflate",
+      "threshold": "p10"
+    },
+    {
+      "id": "binary_maxss",
+      "kind": "binary",
+      "statistic": "mean",
+      "codec": "deflate",
+      "threshold": "maxss"
+    }
+  ]
+}

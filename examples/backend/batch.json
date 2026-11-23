@@ -1,0 +1,30 @@
+{
+  "outputDirectory": "D:/jobs/batch-a",
+  "workers": 2,
+  "workerHeapMiB": 128,
+  "memoryBudgetMiB": 1024,
+  "jobs": [
+    {
+      "id": "species-a",
+      "kind": "project",
+      "request": {
+        "schemaVersion": 1,
+        "model": "D:/models/species-a",
+        "outputDirectory": "D:/jobs/project-species-a",
+        "blockRows": 64,
+        "scenarios": [{"id": "current", "layers": {"bio1": "D:/env/current/bio1.bil"}}],
+        "products": [{"id": "binary", "kind": "binary", "format": "mxe", "threshold": 0.4, "thresholdScale": "cloglog"}]
+      }
+    },
+    {
+      "id": "species-b",
+      "kind": "train",
+      "request": {
+        "samples": "D:/data/species-b.csv",
+        "environment": "D:/data/background.csv",
+        "outputDirectory": "D:/jobs/train-species-b",
+        "options": {"threads": 1, "randomseed": false}
+      }
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+/packaging/bin/maxent text eol=lf
+/packaging/bin/maxent.bat text eol=crlf

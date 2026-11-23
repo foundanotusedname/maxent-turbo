@@ -1,0 +1,23 @@
+# Local compiler installations and generated build products.
+.tools/
+build/
+target/
+/dist/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.pyc
+*.class
+
+# Keep the fixture inputs and small baseline notes. Machine-local experiments stay on disk.
+/analysis/*/
+!/analysis/fixtures/
+/analysis/baseline-runs.json
+/analysis/error-behavior.json
+/analysis/parallel-diagnostics.json
+
+# Editor and OS files.
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+maxent_bin=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -n "${JAVA_HOME:-}" ]; then
+    maxent_java="$JAVA_HOME/bin/java"
+else
+    maxent_java=java
+fi
+
+exec "$maxent_java" -Djava.awt.headless=true -jar "$maxent_bin/maxent-matrix.jar" "$@"

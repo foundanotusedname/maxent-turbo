@@ -1,0 +1,929 @@
+/*
+Copyright (c) 2016 Steven Phillips, Miro Dudik and Rob Schapire
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions: 
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software. 
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. 
+*/
+
+package density;
+
+import java.io.*;
+import java.util.*;
+
+public class Project {
+    HashMap gridMap = new HashMap(), clampedGridMap = new HashMap();
+    double linearPredictorNormalizer, densityNormalizer;
+    int numPointsForNormalizer;
+    String gridDir;
+    GridSetFromFile gs = null;
+    boolean doClamp;
+    Grid priorDistribution=null;
+    Layer[] needLayers; // used if projecting to a .csv
+    double entropy = -1.0;
+    Params params;
+    double[][] raw2cum=null;
+    ArrayList<Pfeature> allFeatures;
+    private IdentityHashMap<Grid, VariableValue> variableValues;
+    private ArrayList<VariableValue> orderedVariables;
+    boolean bufferFeatures;
+
+    public Project(Params params) { 
+	this.params = params;
+	doClamp = is("doClamp");
+    }
+
+    boolean is(String s) { return params.getboolean(s); }
+    boolean cumulative() { return params.cumulative(); }
+
+    Grid[] allGrids() {
+	ArrayList result = new ArrayList();
+	for (Iterator it = gridMap.keySet().iterator(); it.hasNext(); )
+	    result.add(gridMap.get(it.next()));
+	return (Grid[]) result.toArray(new Grid[0]);
+    }
+
+    boolean inputsHaveData(Grid[] grids, int row, int column) {
+	for (Grid grid : grids) if (!grid.hasData(row, column)) return false;
+	return true;
+    }
+
+    ClampedGrid[] allClampedGrids() {
+	return (ClampedGrid[]) clampedGridMap.values().toArray(new ClampedGrid[0]);
+    }
+
+    Grid getGrid(String s) throws IOException {
+	if (!gridMap.containsKey(s))
+	    gridMap.put(s, newGrid(s));
+	return (Grid) gridMap.get(s);
+    }
+
+    Grid getClampedGrid(String s) throws IOException {
+	if (!clampedGridMap.containsKey(s))
+	    return getGrid(s);
+	return (Grid) clampedGridMap.get(s);
+    }
+
+    Grid revGrid(final Grid g) {
+	return new ReversedGrid(g);
+    }
+
+    public boolean mapping=false, exponent=false;
+    public HashMap varmap;
+    Grid mapGrid(final String filename) {
+	return new Grid(new GridDimension(0,0,1,0,0), filename) {
+		public float eval(int r, int c) { 
+		    return (float) ((Double) varmap.get(filename)).doubleValue();
+		}
+		public boolean hasData(int r, int c) { return true; }
+	    };
+    }
+
+    Grid newGrid(String filename) throws IOException {
+	if (mapping) return mapGrid(filename);
+	if (gs!=null) return gs.getGrid(filename);
+	String path = Utils.getGridAbsolutePath(gridDir, filename);
+	if (path==null) Utils.interrupt = true;
+	if (Utils.interrupt) return null;
+	String cfilename = Extractor.CachedGridFilename(path, true);
+	return new LazyGrid(cfilename);
+    }
+
+    public void doProject(String lambdaFile, String gridDir, String outFile) throws IOException {
+	doProject(lambdaFile, gridDir, outFile, null);
+    }
+    public void doProject(String lambdaFile, GridSetFromFile gs, String outFile) throws IOException {
+	this.gs = gs;
+	doProject(lambdaFile, (String) null, outFile, null);
+    }
+    public void doProject(String lambdaFile, String gridDir, String outFile, String clampedFileName) throws IOException {
+	Utils.reportDoing("Projecting...");
+	// Keep public factory dispatch for subclasses that supply their own grids.
+	Grid[] outGrids = projectGrid(lambdaFile, gridDir);
+	ProjectionConfig config = null;
+	if (outGrids!=null && outGrids.length>0 && outGrids[0] instanceof ProjectedGrid) {
+	    ProjectedGrid original = (ProjectedGrid) outGrids[0];
+	    boolean ownPair = outGrids.length==2 && outGrids[1] instanceof ClampingGrid &&
+		((ClampingGrid) outGrids[1]).prediction==original;
+	    if (original.owner()==this && (clampedFileName==null || ownPair)) {
+		Grid clampMetadata = ownPair ? outGrids[1] : null;
+		ProjectedGrid frozen = new ProjectedGrid(original, clampedFileName!=null);
+		outGrids = projectionGrids(frozen, clampedFileName!=null);
+		if (clampedFileName!=null) {
+		    outGrids[1].name = clampMetadata.getName();
+		    outGrids[1].NODATA_value = clampMetadata.NODATA_value;
+		    outGrids[1].setDimension(clampMetadata.getDimension());
+		}
+		config = frozen.config;
+	    }
+	}
+	if (clampedFileName==null) outGrids = new Grid[] { outGrids[0] };
+	if (!Utils.interrupt) {
+	    String outputName = config==null ? params.getString("outputformat") : config.outputName;
+	    outGrids[0].name = outGrids[0].name + " " + outputName + " values";
+	    String[] filenames = new String[] { outFile, clampedFileName };
+	    GridWriter.writeGrids(outGrids, filenames, config==null ? cumulative() : config.format==CUMULATIVE);
+	}
+	close();
+    }
+
+    public HashSet gridNames() {
+	HashSet result = new HashSet();
+	for (Grid g: allGrids()) {
+	    result.add(g.getName());
+	}
+	return result;
+    }
+
+    void close() throws IOException {
+	Grid[] grids = allGrids();
+	for (int i=0; i<grids.length; i++)
+	    if (grids[i] instanceof LazyGrid)
+		((LazyGrid) grids[i]).close();
+    }
+
+    public Grid[] projectGrid(final String lambdaFile, String gridDir) throws IOException {
+	return projectGrid(lambdaFile, gridDir, false, true);
+    }
+
+    // Evaluate retains live Params, but never requests the second output grid.
+    Grid projectPredictionGrid(String lambdaFile, String gridDir) throws IOException {
+	return projectGrid(lambdaFile, gridDir, false, false)[0];
+    }
+
+    // Only file projection freezes options; public projectGrid remains dynamic.
+    Grid[] projectGridForFile(String lambdaFile, String gridDir, boolean clampOutput) throws IOException {
+	return projectGrid(lambdaFile, gridDir, true, clampOutput);
+    }
+
+    private Grid[] projectGrid(final String lambdaFile, String gridDir,
+			      boolean frozen, boolean clampOutput) throws IOException {
+	if (gridDir!=null && new File(gridDir).isFile())
+	    gs = new GridSetFromFile(gridDir, needLayers);
+	this.gridDir = gridDir;
+	BufferedReader in = new BufferedReader(new File(lambdaFile).exists() ?
+					       new FileReader(lambdaFile):
+					       new StringReader(lambdaFile));
+	String gridname = new File(lambdaFile).getName().replaceAll(".lambdas", "");
+	allFeatures = new ArrayList();
+	variableValues = new IdentityHashMap<Grid, VariableValue>();
+	orderedVariables = new ArrayList<VariableValue>();
+	ArrayList allLambdas = new ArrayList();
+	String line;
+	while ((line=in.readLine()) != null) {
+	    StringTokenizer st = new StringTokenizer(line, ",");
+	    String descr = st.nextToken();
+	    double lambda = Double.parseDouble(st.nextToken());
+	    double min=0.0, max=1.0;
+	    if (st.hasMoreTokens()) {
+		min = Double.parseDouble(st.nextToken());
+		max = Double.parseDouble(st.nextToken());
+	    }
+	    Pfeature g=null;
+	    int index;
+	    if ((index = descr.indexOf('*')) != -1) { // product
+		String f0 = descr.substring(0,index);
+		String f1 = descr.substring(index+1);
+		g = new ProductGrid(getClampedGrid(f0), getClampedGrid(f1));
+	    }
+	    else if ((index = descr.indexOf("^2")) != -1) { // quadratic
+		String f0 = descr.substring(0,index);
+		g = new SquareGrid(getClampedGrid(f0));
+	    }
+	    else if ((index = descr.indexOf("^p")) != -1) { // polyhedral
+		String f0 = descr.substring(0,index);
+		g = new PolyhedralGrid(getClampedGrid(f0));
+	    }
+	    else if ((index = descr.indexOf('=')) != -1) { // binary
+		String f0 = descr.substring(1,index);
+		double val = Double.parseDouble(descr.substring(index+1, descr.length()-1));
+		Grid gg = getGrid(f0);
+		if (Utils.interrupt) return null;
+		g = new BinaryGrid(gg, val);
+	    }
+	    else if ((index = descr.indexOf('<')) != -1) { // threshold
+		String f0 = descr.substring(index+1, descr.length()-1);
+		double val = Double.parseDouble(descr.substring(1,index));
+		g = new ThresholdGrid(getGrid(f0), val);
+	    }
+	    else if ((index = descr.indexOf('\'')) != -1) { // hinge
+		String f0 = descr.substring(index+1);
+		//		g = new HingeGrid(getGrid(f0), min, max);
+		allLambdas.add(new Double(lambda));
+		HingeGrid gg = new HingeGrid(getGrid(f0), min, max);
+		gg.name = descr;
+		allFeatures.add(gg);
+	    }
+	    else if ((index = descr.indexOf('`')) != -1) { // revhinge
+		String f0 = descr.substring(index+1);
+		//		g = new HingeGrid(getGrid(f0), min, max);
+		allLambdas.add(new Double(lambda));
+		HingeGrid gg = new HingeGrid(revGrid(getGrid(f0)), -max, -min);
+		gg.name = descr;
+		allFeatures.add(gg);
+	    }
+	    else if (descr.equals("linearPredictorNormalizer"))
+		linearPredictorNormalizer = lambda;
+	    else if (descr.equals("densityNormalizer"))
+		densityNormalizer = lambda;
+	    else if (descr.equals("numBackgroundPoints"))
+		numPointsForNormalizer = (int) lambda;
+	    else if (descr.equals("entropy"))
+		entropy = lambda;
+	    else { // linear
+		Grid gg = getGrid(descr);
+		if (Utils.interrupt) return null;
+		g = new LinearGrid(gg);
+		clampedGridMap.put(descr, new ClampedGrid(gg, min, max));
+	    }
+	    if (g!=null) {
+		Pfeature gg = new ScaledGrid(g, min, max);
+		allLambdas.add(new Double(lambda));
+		allFeatures.add(gg);
+		gg.name = descr;
+	    }
+	}
+	in.close();
+
+	final Grid[] grids = allGrids();
+	ArrayList<Pfeature> activeFeatures = new ArrayList<Pfeature>();
+	ArrayList<Double> activeLambdas = new ArrayList<Double>();
+	for (int i=0; i<allFeatures.size(); i++) {
+	    double lambda = ((Double) allLambdas.get(i)).doubleValue();
+	    if (lambda != 0.0) {
+		activeFeatures.add(allFeatures.get(i));
+		activeLambdas.add(Double.valueOf(lambda));
+	    }
+	}
+	final Pfeature[] features = activeFeatures.toArray(new Pfeature[0]);
+	final double[] lambdas = new double[features.length];
+	for (int i=0; i<lambdas.length; i++) lambdas[i] = activeLambdas.get(i).doubleValue();
+
+	GridDimension dim = grids[0].getDimension();
+	for (int i=1; i<grids.length; i++) {
+	    if (!grids[i].getDimension().equals(dim))
+		throw new IOException("Files " + grids[0].getName() + " and " + grids[i].getName() + " in directory " + gridDir + " have different geographic dimensions");
+	}
+
+	final ClampedGrid[] cgrids = allClampedGrids();
+	final GridValue[] clampValues = new GridValue[cgrids.length];
+	for (int i=0; i<cgrids.length; i++) clampValues[i] = valueOf(cgrids[i].g);
+	// Retain the complete source dependency set, independently of active features.
+	for (int i=0; i<grids.length; i++) valueOf(grids[i]);
+	if (cumulative() && raw2cum==null)
+	    raw2cum = readCumulativeIndex(Runner.raw2cumfile(lambdaFile));
+	final ProjectedGrid outGrid = new ProjectedGrid(dim, gridname, grids, cgrids, clampValues,
+		features, lambdas, orderedVariables.toArray(new VariableValue[0]), frozen, clampOutput);
+	return projectionGrids(outGrid, clampOutput);
+    }
+
+    private Grid[] projectionGrids(ProjectedGrid prediction, boolean clampOutput) {
+	return clampOutput ? new Grid[] { prediction, new ClampingGrid(prediction) } : new Grid[] { prediction };
+    }
+
+    private final class ClampingGrid extends Grid {
+	final ProjectedGrid prediction;
+	ClampingGrid(ProjectedGrid prediction) {
+	    super(prediction.getDimension(), "Clamping");
+	    this.prediction=prediction;
+	}
+	public boolean hasData(int r, int c) { return prediction.state.hasData; }
+	public float eval(int r, int c) {
+	    return (float) Math.abs(prediction.state.clampedPrediction-prediction.state.unclampedPrediction);
+	}
+    }
+
+    private static final int RAW=0, LOGISTIC=1, CLOGLOG=2, CUMULATIVE=3;
+    private static int outputFormat(String name) {
+	String lower = name.toLowerCase();
+	if (lower.equals("logistic")) return LOGISTIC;
+	if (lower.equals("cloglog")) return CLOGLOG;
+	if (lower.equals("cumulative")) return CUMULATIVE;
+	return RAW;
+    }
+
+    /** Options and repeated fixed expressions for a single file projection. */
+    private final class ProjectionConfig {
+	final String outputName = params.getString("outputformat");
+	final int format = outputFormat(outputName);
+	final boolean clamp = is("doClamp"), exponent = Project.this.exponent;
+	final double entropy = Project.this.entropy, expEntropy = Math.exp(entropy);
+	final double prevalence = params.getDefaultprevalence();
+	final Grid prior = priorDistribution;
+	final double[][] cumulativeIndex = raw2cum;
+    }
+
+    private final class ProjectedGrid extends Grid implements PredictionKernel {
+	final PredictionState state = new PredictionState();
+	final ProjectionConfig config;
+	final boolean fade, minclamp, strictClamp, clampOutput;
+	final Grid[] grids;
+	final ClampedGrid[] cgrids;
+	final GridValue[] clampValues;
+	final Pfeature[] features;
+	final double[] lambdas;
+	final BufferFeature[] buffered;
+	final VariableValue[] variables;
+	final double dN, lPN;
+
+	ProjectedGrid(GridDimension dim, String name, Grid[] grids, ClampedGrid[] cgrids,
+		      GridValue[] clampValues, Pfeature[] features, double[] lambdas,
+		      VariableValue[] variables, boolean frozen, boolean clampOutput) {
+	    super(dim, name);
+	    this.grids=grids; this.cgrids=cgrids; this.clampValues=clampValues;
+	    this.features=features; this.lambdas=lambdas; this.variables=variables;
+	    buffered = bufferFeatures ? compileBufferFeatures(features) : null;
+	    fade=is("fadeByClamping"); minclamp=is("minClamping"); strictClamp=!is("extrapolate");
+	    dN=densityNormalizer; lPN=linearPredictorNormalizer;
+	    this.clampOutput=clampOutput;
+	    config = frozen ? new ProjectionConfig() : null;
+	}
+
+	// Freeze only the known implementation, retaining all parsed arrays and
+	// construction-captured flags while giving the file writer its own state pair.
+	ProjectedGrid(ProjectedGrid source, boolean clampOutput) {
+	    super(source.getDimension(), source.getName());
+	    grids=source.grids; cgrids=source.cgrids; clampValues=source.clampValues;
+	    features=source.features; lambdas=source.lambdas; variables=source.variables;
+	    buffered=source.buffered;
+	    fade=source.fade; minclamp=source.minclamp; strictClamp=source.strictClamp;
+	    dN=source.dN; lPN=source.lPN;
+	    NODATA_value=source.NODATA_value;
+	    this.clampOutput=clampOutput;
+	    config = source.config==null ? new ProjectionConfig() : source.config;
+	}
+
+	Project owner() { return Project.this; }
+
+	Grid prior() { return config==null ? priorDistribution : config.prior; }
+	boolean exponent() { return config==null ? Project.this.exponent : config.exponent; }
+
+	public boolean hasData(int r, int c) {
+	    state.hasData=false;
+	    if (!inputsHaveData(grids, r, c)) return false;
+	    Grid prior = prior();
+	    if (prior!=null && !prior.hasData(r,c)) return false;
+	    state.hasData=true;
+	    return true;
+	}
+
+	boolean wouldExtrapolate(int r, int c, PredictionState work) {
+	    for (int i=0; i<cgrids.length; i++) {
+		if (work.input==null) {
+		    if (cgrids[i].wouldClamp(r,c)) return true;
+		} else {
+		    float value = clampValues[i].eval(r,c,false,work);
+		    if (value<cgrids[i].min || value>cgrids[i].max) return true;
+		}
+	    }
+	    return false;
+	}
+
+	double pred(int r, int c, boolean clamp, boolean complaints, PredictionState work) {
+	    double sum=0.0;
+	    // Filtering preserves lambda-file order and each original multiply/add.
+	    if (buffered!=null && work.input!=null) {
+		float[][] values = work.input.variables;
+		int cell = work.cell;
+		for (int i=0; i<buffered.length; i++) sum += lambdas[i] * buffered[i].eval(values,cell,clamp);
+	    } else {
+		for (int i=0; i<features.length; i++) sum += lambdas[i] * features[i].eval(r,c,clamp,work);
+	    }
+	    if (exponent()) return sum-lPN;
+	    double pred = Math.exp(sum-lPN) / dN;
+	    if (pred>1) pred=1;
+	    Grid prior = prior();
+	    if (prior!=null)
+		pred *= work.input==null ? prior.eval(r,c) : work.input.priorValues[work.cell];
+	    double ent = config==null ? entropy : config.entropy;
+	    int format = config==null ? outputFormat(params.getString("outputformat")) : config.format;
+	    if (ent!=-1 && format==LOGISTIC) {
+		if (config==null) pred = logistic(pred, ent);
+		else {
+		    double v = pred * config.expEntropy;
+		    double dp = config.prevalence;
+		    pred = dp*v / ((1-dp)+dp*v);
+		}
+	    }
+	    if (ent!=-1 && format==CLOGLOG)
+		pred = config==null ? cloglog(pred, ent) : 1-Math.exp(-pred * config.expEntropy);
+	    if (Double.isNaN(pred) || Double.isInfinite(pred) || Float.isInfinite((float) pred)) {
+		double newPred = (sum>lPN) ? (format==CUMULATIVE?100:1.0) : 0.0;
+		if (complaints) {
+		    PredictionInput block = work.input;
+		    int index = block == null ? 0 : work.cell - block.offset;
+		    long row = block == null ? r : block.firstRow + index / block.columns;
+		    long column = block == null ? c : block.firstColumn + index % block.columns;
+		    Utils.warn("Setting prediction at row " + row + " column " + column + " to " + newPred + ", was " + pred + "; sum=" + sum + " lPN " + lPN + " pred=" + pred + " dN=" + dN + " entropy=" + ent);
+		}
+		pred = newPred;
+	    }
+	    if (format==CUMULATIVE)
+		return interpolateCumulative(config==null ? raw2cum : config.cumulativeIndex, pred);
+	    return pred;
+	}
+
+	float evaluateCell(int r, int c, PredictionState work, boolean needClampOutput) {
+	    boolean clamp = config==null ? is("doClamp") : config.clamp;
+	    double pred = work.clampedPrediction = pred(r,c,clamp,true,work);
+	    work.unclampedPrediction = clamp && (needClampOutput || minclamp || fade)
+		? pred(r,c,false,false,work) : pred;
+	    if (work.unclampedPrediction < pred && minclamp) pred = work.unclampedPrediction;
+	    if (strictClamp && wouldExtrapolate(r,c,work)) pred = exponent() ? -100.0 : 0.0;
+	    if (fade) {
+		pred -= Math.abs(work.clampedPrediction-work.unclampedPrediction);
+		if (pred<0 && !exponent()) pred=0;
+	    }
+	    return (float) pred;
+	}
+
+	public float eval(int r, int c) {
+	    // Keep the package-level feature inspection API's last clamp setting.
+	    // Prediction itself uses the explicit argument and independent state.
+	    doClamp = config==null ? is("doClamp") : config.clamp;
+	    return evaluateCell(r,c,state,clampOutput);
+	}
+	public PredictionState newState() { return new PredictionState(); }
+	public String[] variableNames() {
+	    String[] names = new String[variables.length];
+	    for (int i=0; i<names.length; i++) names[i] = variables[i].grid.getName();
+	    return names;
+	}
+	public boolean[] numericVariables() {
+	    boolean[] required = new boolean[variables.length];
+	    for (Pfeature feature : features) feature.markVariables(required);
+	    if (strictClamp) for (GridValue value : clampValues) required[value.variableIndex()] = true;
+	    return required;
+	}
+	public void evaluateBlock(PredictionInput input, PredictionOutput output, PredictionState work) {
+	    if (input==null || output==null || work==null) throw new IllegalArgumentException("Missing prediction block argument");
+	    if (input.variables.length!=variables.length) throw new IllegalArgumentException("Incorrect number of prediction variables");
+	    if (prior()!=null && input.priorValues==null) throw new IllegalArgumentException("Missing prior distribution buffer");
+	    output.checkLength(input.length);
+	    if (work.input!=null) throw new IllegalArgumentException("Prediction state is already in use");
+	    work.input = input;
+	    try {
+		for (int i=0; i<input.length; i++) {
+		    work.cell=input.offset+i;
+		    int target = output.offset+i;
+		    output.hasData[target] = work.hasData = input.hasData[work.cell];
+		    if (!work.hasData) {
+			output.predictions[target] = getNODATA_value();
+			if (output.clamping!=null) output.clamping[target] = getNODATA_value();
+			continue;
+		    }
+		    // Buffered features address inputs through work.cell. Coordinates are needed only for diagnostics.
+		    output.predictions[target] = evaluateCell(0,0,work,output.clamping!=null);
+		    if (output.clamping!=null)
+			output.clamping[target] = (float) Math.abs(work.clampedPrediction-work.unclampedPrediction);
+		}
+	    } finally { work.input=null; }
+	}
+    }
+	    
+    double logistic(double raw, double entropy) {
+	return logistic(raw, entropy, params.getDefaultprevalence());
+    }
+    static double logistic(double raw, double entropy, double dp) {
+	double v = raw * Math.exp(entropy);
+	return dp*v / ((1-dp)+dp*v);
+    }
+    static double cloglog(double raw, double entropy) {
+	return 1-Math.exp(-raw * Math.exp(entropy));
+    }
+    double occurrenceProbability(double raw, double entropy) {
+        return params.logistic() ? logistic(raw, entropy) : cloglog(raw, entropy);
+    }
+
+    /*
+    static Grid toCumulativeCareful(final Grid grid, final String raw2cumfile, boolean tryit) throws IOException {
+	Utils.reportDoing("Making cumulative projection");
+	GridDimension dim = grid.getDimension();
+	//	long spaceNeeded = 9 * dim.getnrows() * (long) dim.getncols();  // 1 boolean, 1 float, 1 int
+	//	boolean hasSpace = Utils.testMemory(spaceNeeded);
+	Utils.reportMemory("toCumulativeCareful");
+	//	if (!tryit || (raw2cumfile!=null && !hasSpace)) {  
+	// approximate the cumulative transform
+	    Utils.echoln("Interpolating from " + raw2cumfile);
+	    return new Grid(dim, grid.getName()) {
+		    double[][] raw2cum;
+		    { raw2cum = readCumulativeIndex(raw2cumfile); }
+		    public boolean hasData(int r, int c) { return grid.hasData(r,c); }
+		    public float eval(int r, int c) { 
+			double val = grid.eval(r,c);
+			return (float) interpolateCumulative(raw2cum, val);
+		    }
+		};
+	    //	}
+	    //	else
+	    //	    return toCumulative(grid);
+    }
+    */
+    // Assumes returned grid will be accessed exactly once, from top left
+    /*  There's a bug here somewhere, causes striping of results 
+        (perhaps an issue with nodatas?)
+
+    static Grid toCumulative(Grid grid) {
+	int nrows = grid.getDimension().getnrows();
+	int ncols = grid.getDimension().getncols();
+    	final float[] vals = new float[nrows*ncols];
+	final boolean[][] hasData = new boolean[nrows][ncols];
+	int cnt = 0;
+	for (int i=0; i<nrows; i++) {
+	    if (Utils.interrupt) return null;
+	    Utils.reportProgress((i*100)/(double)nrows);
+	    for (int j=0; j<ncols; j++) {
+		hasData[i][j] = grid.hasData(i,j);
+		if (hasData[i][j])
+		    vals[cnt++] = grid.eval(i,j);
+	    }
+	}
+	int[] index = new int[cnt];
+	for (int i=0; i<index.length; i++) index[i] = i;
+	FloatIndexSort.sort1(index, 0, cnt, vals);
+	double totWeight=0.0, sum=0.0;
+	for (int i=0; i<cnt; i++)
+	    totWeight += vals[i];
+	for (int i=0; i<cnt; ) {
+	    int j;
+	    for (j=i+1; j<cnt; j++)
+		if (vals[index[i]]!=vals[index[j]])
+		    break;
+	    sum += vals[index[i]] * (j-i);
+	    while (i<j)
+		vals[index[i++]] = (float) (100 * sum / totWeight);
+	}
+	return new Grid(grid.getDimension(), grid.getName()) {
+		int cnt = 0;
+		public boolean hasData(int r, int c) { return hasData[r][c]; }
+		public float eval(int r, int c) { 
+		    if (cnt >= vals.length)
+			throw new RuntimeException("Project: unexpected reuse of cumulative grid");
+		    return vals[cnt++]; 
+		}
+	    };
+    }
+    */
+
+    private GridValue valueOf(Grid grid) {
+	if (grid instanceof ClampedGrid) {
+	    ClampedGrid clamped = (ClampedGrid) grid;
+	    return new ClampedValue(valueOf(clamped.g), clamped);
+	}
+	if (grid instanceof ReversedGrid)
+	    return new ReversedValue(valueOf(((ReversedGrid) grid).grid));
+	if (variableValues==null) {
+	    variableValues = new IdentityHashMap<Grid, VariableValue>();
+	    orderedVariables = new ArrayList<VariableValue>();
+	}
+	VariableValue value = variableValues.get(grid);
+	if (value==null) {
+	    value = new VariableValue(grid, orderedVariables.size());
+	    orderedVariables.add(value);
+	    variableValues.put(grid, value);
+	}
+	return value;
+    }
+
+    private abstract class GridValue {
+	abstract float eval(int r, int c, boolean clamp, PredictionState work);
+	abstract int variableIndex();
+    }
+    private final class VariableValue extends GridValue {
+	final Grid grid;
+	final int index;
+	VariableValue(Grid grid, int index) { this.grid=grid; this.index=index; }
+	int variableIndex() { return index; }
+	float eval(int r, int c, boolean clamp, PredictionState work) {
+	    return work==null || work.input==null ? grid.eval(r,c) : work.input.variables[index][work.cell];
+	}
+    }
+    private final class ClampedValue extends GridValue {
+	final GridValue source;
+	final ClampedGrid grid;
+	ClampedValue(GridValue source, ClampedGrid grid) { this.source=source; this.grid=grid; }
+	int variableIndex() { return source.variableIndex(); }
+	float eval(int r, int c, boolean clamp, PredictionState work) {
+	    float value = source.eval(r,c,clamp,work);
+	    if (!clamp) return value;
+	    if (value<grid.min) return (float) grid.min;
+	    if (value>grid.max) return (float) grid.max;
+	    return value;
+	}
+    }
+    private final class ReversedValue extends GridValue {
+	final GridValue source;
+	ReversedValue(GridValue source) { this.source=source; }
+	int variableIndex() { return source.variableIndex(); }
+	float eval(int r, int c, boolean clamp, PredictionState work) { return -source.eval(r,c,clamp,work); }
+    }
+    private final class ReversedGrid extends Grid {
+	final Grid grid;
+	ReversedGrid(Grid grid) { super(grid.getDimension(), grid.name); this.grid=grid; }
+	public float eval(int r, int c) { return -grid.eval(r,c); }
+	public boolean hasData(int r, int c) { return grid.hasData(r,c); }
+    }
+
+    /** The same ordered feature program, with variable addresses bound to caller arrays. */
+    private BufferFeature[] compileBufferFeatures(Pfeature[] features) {
+	BufferFeature[] result = new BufferFeature[features.length];
+	for (int i=0; i<features.length; i++) {
+	    Pfeature original = features[i];
+	    ScaledGrid scaled = original instanceof ScaledGrid ? (ScaledGrid) original : null;
+	    Pfeature base = scaled == null ? original : scaled.g0;
+	    BufferValue first, second = null;
+	    double lower = 0, upper = 0;
+	    int kind;
+	    if (base instanceof LinearGrid) {
+		kind = BufferFeature.LINEAR;
+		first = bufferValue(((LinearGrid) base).value);
+	    } else if (base instanceof ProductGrid) {
+		kind = BufferFeature.PRODUCT;
+		first = bufferValue(((ProductGrid) base).v0);
+		second = bufferValue(((ProductGrid) base).v1);
+		if (second == null) return null;
+	    } else if (base instanceof SquareGrid) {
+		kind = BufferFeature.SQUARE;
+		first = bufferValue(((SquareGrid) base).v0);
+	    } else if (base instanceof PolyhedralGrid) {
+		kind = BufferFeature.POLYHEDRAL;
+		first = bufferValue(((PolyhedralGrid) base).v0);
+	    } else if (base instanceof ThresholdGrid) {
+		kind = BufferFeature.THRESHOLD;
+		first = bufferValue(((ThresholdGrid) base).v0);
+		lower = ((ThresholdGrid) base).val;
+	    } else if (base instanceof BinaryGrid) {
+		kind = BufferFeature.CATEGORY;
+		first = bufferValue(((BinaryGrid) base).v0);
+		lower = ((BinaryGrid) base).val;
+	    } else if (base instanceof HingeGrid) {
+		kind = BufferFeature.HINGE;
+		first = bufferValue(((HingeGrid) base).v0);
+		lower = ((HingeGrid) base).min;
+		upper = ((HingeGrid) base).max;
+	    } else return null;
+	    if (first == null) return null;
+	    result[i] = new BufferFeature(kind, first, second, lower, upper, scaled != null,
+			scaled == null ? 0 : scaled.min, scaled == null ? 0 : scaled.range);
+	}
+	return result;
+    }
+
+    private BufferValue bufferValue(GridValue value) {
+	boolean reverse = value instanceof ReversedValue;
+	if (reverse) value = ((ReversedValue) value).source;
+	ClampedGrid bounds = value instanceof ClampedValue ? ((ClampedValue) value).grid : null;
+	if (bounds != null) value = ((ClampedValue) value).source;
+	if (!(value instanceof VariableValue)) return null;
+	return new BufferValue(value.variableIndex(), reverse, bounds != null,
+			bounds == null ? 0 : bounds.min, bounds == null ? 0 : bounds.max);
+    }
+
+    private static final class BufferValue {
+	final int index;
+	final boolean reverse, bounded;
+	final double lower, upper;
+
+	BufferValue(int index, boolean reverse, boolean bounded, double lower, double upper) {
+	    this.index=index; this.reverse=reverse; this.bounded=bounded; this.lower=lower; this.upper=upper;
+	}
+
+	float eval(float[][] values, int cell, boolean clamp) {
+	    float value = values[index][cell];
+	    if (bounded && clamp) {
+		if (value < lower) value = (float) lower;
+		else if (value > upper) value = (float) upper;
+	    }
+	    return reverse ? -value : value;
+	}
+    }
+
+    private static final class BufferFeature {
+	static final int LINEAR=0, PRODUCT=1, SQUARE=2, POLYHEDRAL=3, THRESHOLD=4, CATEGORY=5, HINGE=6;
+	final int kind;
+	final BufferValue first, second;
+	final boolean scaled;
+	final double lower, upper, hingeRange, scaleMin, scaleRange;
+
+	BufferFeature(int kind, BufferValue first, BufferValue second, double lower, double upper,
+		      boolean scaled, double scaleMin, double scaleRange) {
+	    this.kind=kind; this.first=first; this.second=second; this.lower=lower; this.upper=upper;
+	    this.hingeRange=upper-lower; this.scaled=scaled; this.scaleMin=scaleMin; this.scaleRange=scaleRange;
+	}
+
+	double eval(float[][] values, int cell, boolean clamp) {
+	    double x = first.eval(values,cell,clamp);
+	    double feature;
+	    switch (kind) {
+	    case PRODUCT: feature=x*second.eval(values,cell,clamp); break;
+	    case SQUARE: feature=x*x; break;
+	    case POLYHEDRAL: feature=(x-x*x)/4.0; break;
+	    case THRESHOLD: feature=x>=lower ? 1 : 0; break;
+	    case CATEGORY: feature=x==lower ? 1 : 0; break;
+	    case HINGE: feature=clamp && x>upper ? 1 : x<=lower ? 0 : (x-lower)/hingeRange; break;
+	    default: feature=x; break;
+	    }
+	    if (!scaled) return feature;
+	    double value = (feature-scaleMin)/scaleRange;
+	    if (!clamp) return value;
+	    if (value<0) return 0.0;
+	    if (value>1) return 1.0;
+	    return value;
+	}
+    }
+
+    abstract class Pfeature {
+	double eval(int r, int c) { return eval(r,c,doClamp,null); }
+	abstract double eval(int r, int c, boolean clamp, PredictionState work);
+	abstract void markVariables(boolean[] required);
+	String name;
+    }
+    class ProductGrid extends Pfeature {
+	Grid g0, g1;
+	final GridValue v0, v1;
+	public ProductGrid(Grid g0, Grid g1) { this.g0=g0; this.g1=g1; v0=valueOf(g0); v1=valueOf(g1); }
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = required[v1.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) {
+	    return v0.eval(r,c,clamp,work) * (double) v1.eval(r,c,clamp,work);
+	}
+    }
+    class SquareGrid extends Pfeature {
+	Grid g0;
+	final GridValue v0;
+	public SquareGrid(Grid g0) { this.g0=g0; v0=valueOf(g0); }
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) {
+	    double val = v0.eval(r,c,clamp,work);
+	    return val * val;
+	}
+    }
+    class PolyhedralGrid extends Pfeature {
+	Grid g0;
+	final GridValue v0;
+	public PolyhedralGrid(Grid g0) { this.g0=g0; v0=valueOf(g0); }
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) {
+	    double val = v0.eval(r,c,clamp,work);
+	    return (val - val * val)/4.0;
+	}
+    }
+    class LinearGrid extends Pfeature {
+	Grid g;
+	final GridValue value;
+	public LinearGrid(Grid g) { this.g=g; value=valueOf(g); }
+	void markVariables(boolean[] required) { required[value.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) { return value.eval(r,c,clamp,work); }
+    }
+    class BinaryGrid extends Pfeature {
+	Grid g0;  
+	double val;
+	final GridValue v0;
+	public BinaryGrid(Grid g0, double val) { this.g0=g0; this.val = val; v0=valueOf(g0); }
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) { return (v0.eval(r,c,clamp,work) == val) ? 1 : 0; }
+    }
+    class ThresholdGrid extends Pfeature {
+	Grid g0;
+	double val;
+	final GridValue v0;
+	public ThresholdGrid(Grid g0, double val) { this.g0=g0; this.val = val; v0=valueOf(g0); }
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) { return (v0.eval(r,c,clamp,work) >= val) ? 1 : 0; }
+    }
+    class HingeGrid extends Pfeature {
+	Grid g0;
+	double min, max;
+	final double range;
+	final GridValue v0;
+
+	public HingeGrid(Grid g0, double min, double max) { 
+	    this.g0=g0; 
+	    this.min = min;
+	    this.max = max;
+	    range = max-min;
+	    v0 = valueOf(g0);
+	}
+	void markVariables(boolean[] required) { required[v0.variableIndex()] = true; }
+	double eval(int r, int c, boolean clamp, PredictionState work) {
+	    double x = v0.eval(r,c,clamp,work);
+	    double val = (x <= min) ? 0.0 : (x-min)/range;
+	    if (!clamp) return val;
+	    if (x>max) return 1.0;
+	    return val;
+	}
+    }
+    class ClampedGrid extends Grid {
+	double min, max;
+	Grid g;
+	public ClampedGrid(Grid g, double min, double max) {
+	    this.g = g; this.min = min; this.max = max;
+	}
+	public boolean hasData(int r, int c) { return g.hasData(r,c); }
+	public boolean wouldClamp(int r, int c) {
+	    if (!hasData(r,c)) return false;
+	    float val = g.eval(r,c);
+	    return (val<min) || (val>max);
+	}
+	public float eval(int r, int c) {
+	    float val = g.eval(r,c);
+	    if (!doClamp) return val;
+	    if (val<min) return (float) min;
+	    if (val>max) return (float) max;
+	    return val;
+	}
+    }
+    class ScaledGrid extends Pfeature {
+	Pfeature g0;
+	double min, max;
+	final double range;
+	public ScaledGrid(Pfeature g0, double min, double max) {
+	    this.g0 = g0; this.min = min; this.max = max;
+	    range = max-min;
+	}
+	void markVariables(boolean[] required) { g0.markVariables(required); }
+	double eval(int r, int c, boolean clamp, PredictionState work) {
+	    double val = ((g0.eval(r,c,clamp,work) - min) / range);
+	    if (!clamp) return val;
+	    if (val<0) return 0.0;
+	    if (val>1) return 1.0;
+	    return val;
+	}
+    }
+
+    public static void main(String args[]) {
+	if (args.length < 3) {
+	    System.out.println("Usage: density.Project lambdaFile gridDir outFile [args]");
+	    System.exit(0);
+	}
+	String lambdaFile = args[0];
+	String gridDir = args[1];
+	String outFile = args[2];
+	try {
+	    Params params = new Params();
+	    Utils.applyStaticParams(params);
+	    if (args.length>3) {
+		String[] subargs = new String[args.length-3];
+		for (int i=0; i<subargs.length; i++)
+		    subargs[i] = args[i+3];
+		params.readFromArgs(subargs);
+	    }
+	    String clampout = params.getboolean("writeClampGrid") ? 
+		outFile.substring(0, outFile.length()-4) + "_clamping" + outFile.substring(outFile.length()-4):
+		null;
+	    Project project = new Project(params);
+	    project.doProject(lambdaFile, gridDir, outFile, clampout);
+	}
+	catch (IOException e) {
+	    System.out.println("Error: " + e.toString());
+	    System.exit(1);
+	}
+    }
+
+
+    public static double[][] readCumulativeIndex(String filename) throws IOException {
+	final ArrayList raw = new ArrayList(), cumulative = new ArrayList();
+	final Csv csv = new Csv(filename);
+	csv.apply(csv.new Applier() {
+		public void process() {
+		    String[] fields = csv.getCurrentRecord();
+		    raw.add(new Double(Double.parseDouble(fields[0].replaceAll(",", "."))));
+		    cumulative.add(new Double(Double.parseDouble(fields[1].replaceAll(",", "."))));
+		}});
+	return rawcumaa2raw2cum(raw, cumulative);
+    }
+
+    static double[][] rawcumaa2raw2cum(ArrayList raw, ArrayList cumulative) {
+	return new double[][] { Utils.doubleArrayList2Array(raw), 
+				Utils.doubleArrayList2Array(cumulative) };
+    }
+
+    static double interpolateCumulative(double[][] raw2cum, double t) {
+	return interpolateCumulative(raw2cum[0], raw2cum[1], t);
+    }
+    static double interpolateCumulative(double[] raw, double[] cumulative, double t) {
+	int index = Arrays.binarySearch(raw, t);
+	if (index>=0) return cumulative[index];
+	index = -index - 1;
+	if (index==0)
+	    return (t / raw[0]) * cumulative[0];
+	if (index==raw.length) return cumulative[raw.length-1];
+	double frac = (t-raw[index-1]) / (raw[index] - raw[index-1]);
+	double result = cumulative[index-1] + frac * (cumulative[index] - cumulative[index-1]);
+	return result;
+    }
+}

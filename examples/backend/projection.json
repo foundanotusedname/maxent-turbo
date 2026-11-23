@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "model": "D:/models/species-a",
+  "outputDirectory": "D:/jobs/project-species-a",
+  "blockRows": 64,
+  "options": {"outputformat": "cloglog", "doclamp": true},
+  "scenarios": [
+    {"id": "current", "layers": {"bio1": "D:/env/current/bio1.bil", "bio12": "D:/env/current/bio12.bil"}},
+    {"id": "future", "layers": {"bio1": "D:/env/future/bio1.bil", "bio12": "D:/env/future/bio12.bil"}}
+  ],
+  "products": [
+    {"id": "binary", "kind": "binary", "format": "mxe", "threshold": 0.4, "thresholdScale": "cloglog"}
+  ]
+}

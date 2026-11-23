@@ -1,0 +1,55 @@
+{
+  "release": "3.4.4",
+  "zip_sha256": "b4bfbf45b705bb9304c1fd7b1fe912475c8136df2cae5ef54cb208a7e5b2df44",
+  "jar_sha256": "4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e",
+  "manifest": "Manifest-Version: 1.0\r\nMain-Class: density.MaxEnt\r\nCreated-By: 11.0.8 (Ubuntu)\r\n\r\n",
+  "class_count": 339,
+  "class_versions": {
+    "52": 339
+  },
+  "packages": {
+    "density": 208,
+    "gnu/getopt": 2,
+    "gui/layouts": 4,
+    "com/macfaq/io": 2,
+    "density/tools": 74,
+    "ptolemy/plot": 49
+  },
+  "source_metrics": [
+    {
+      "directory": "density",
+      "java_files_direct": 85,
+      "lines_direct": 16753
+    },
+    {
+      "directory": "density/tools",
+      "java_files_direct": 43,
+      "lines_direct": 4691
+    },
+    {
+      "directory": "gnu/getopt",
+      "java_files_direct": 3,
+      "lines_direct": 1647
+    },
+    {
+      "directory": "gui/layouts",
+      "java_files_direct": 4,
+      "lines_direct": 205
+    },
+    {
+      "directory": "com/macfaq/io",
+      "java_files_direct": 2,
+      "lines_direct": 638
+    },
+    {
+      "directory": "ptolemy/plot",
+      "java_files_direct": 17,
+      "lines_direct": 11409
+    }
+  ],
+  "all_java_files": 181,
+  "all_java_lines": 43911,
+  "parameters_csv_matches_source": true,
+  "source_build_verified": false,
+  "source_build_not_verified_reason": "Only JRE 8 found; javac/jar/mvn/gradle are not available on PATH. Official archived 3.4.4 JAR matches the supplied JAR exactly."
+}

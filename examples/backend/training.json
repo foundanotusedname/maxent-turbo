@@ -1,0 +1,15 @@
+{
+  "samples": "D:/data/samples.csv",
+  "environment": "D:/data/background.csv",
+  "outputDirectory": "D:/jobs/train-species-a",
+  "options": {
+    "randomseed": false,
+    "threads": 1,
+    "betamultiplier": 1.0,
+    "maximumiterations": 500,
+    "replicates": 1,
+    "pictures": false,
+    "responsecurves": false,
+    "jackknife": false
+  }
+}

@@ -1,0 +1,4981 @@
+[
+  {
+    "major": 52,
+    "class": "density/Evaluate",
+    "fields": [
+      {
+        "name": "projectGrid",
+        "descriptor": "Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "varmap",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "params",
+        "descriptor": "Ldensity/Params;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "<init>",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setValue",
+        "descriptor": "(Ljava/lang/String;D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "evaluate",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getParams",
+        "descriptor": "()Ldensity/Params;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/Evaluate",
+      "density/Grid",
+      "density/Params",
+      "density/Project",
+      "java/io/IOException",
+      "java/lang/Double",
+      "java/lang/Object",
+      "java/util/HashMap"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/FeaturedSpace",
+    "fields": [
+      {
+        "name": "numPoints",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numSamples",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numTestSamples",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numPointsForNormalizer",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "samples",
+        "descriptor": "[Ldensity/Sample;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "testSamples",
+        "descriptor": "[Ldensity/Sample;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "biasIsBayesianPrior",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "density",
+        "descriptor": "[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "linearPredictor",
+        "descriptor": "[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "features",
+        "descriptor": "[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numFeatures",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "featureGenerators",
+        "descriptor": "[Ldensity/FeatureGenerator;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numFeatureGenerators",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "linearPredictorNormalizer",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "densityNormalizer",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "params",
+        "descriptor": "Ldensity/Params;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "biasDiv",
+        "descriptor": "Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "biasDist",
+        "descriptor": "Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "entropy",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "aucSD",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "aucmax",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "biasInfo",
+        "descriptor": "Ldensity/FeaturedSpace$SampleInfo;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "minDeviation",
+        "descriptor": "D",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "clampedBaseFeatures",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "coords",
+        "descriptor": "[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "hasAllData",
+        "descriptor": "(Ldensity/Sample;)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "recordTestSamples",
+        "descriptor": "([Ldensity/Sample;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getPrevalence",
+        "descriptor": "(Ldensity/Params;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getEntropy",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getAUC",
+        "descriptor": "(Ldensity/DoubleIterator;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getAUC",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTrainAUC",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getAUC",
+        "descriptor": "(Ldensity/DoubleIterator;[Ldensity/Sample;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getLoss",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getL1reg",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTestLoss",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getN1",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getN1",
+        "descriptor": "([Ldensity/Sample;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getN1clamp",
+        "descriptor": "([Ldensity/Sample;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "linearPredictor",
+        "descriptor": "(Ldensity/Sample;)D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDensity",
+        "descriptor": "(Ldensity/Sample;)D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newDensity",
+        "descriptor": "(I)D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "([Ldensity/Sample;[Ldensity/Feature;Ldensity/Params;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "scaledBiasDist",
+        "descriptor": "(Ldensity/Feature;)Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBiasDist",
+        "descriptor": "(Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBiasDiv",
+        "descriptor": "(Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDividedSampleInfo",
+        "descriptor": "(Ldensity/Feature;Ldensity/Feature;)Ldensity/FeaturedSpace$SampleInfo;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setSampleExpectations",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "findEpsilon",
+        "descriptor": "(DI)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "RE",
+        "descriptor": "(DD)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "(Ldensity/GridSet;Ljava/lang/String;Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "(Ldensity/GridSet;Ljava/lang/String;ZZ)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "describe",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDensityNormalizer",
+        "descriptor": "(D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDensityNormalizer",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getLinearPredictorNormalizer",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLinearPredictorNormalizer",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLinearPredictorNormalizer",
+        "descriptor": "(D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getWeights",
+        "descriptor": "()[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getWeights",
+        "descriptor": "(Z)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "(Ldensity/Feature;D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "(Ldensity/Feature;D[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDensity",
+        "descriptor": "(I)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDensity",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "bNumPoints",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDensity",
+        "descriptor": "([Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDensityNormalizer",
+        "descriptor": "(Ldensity/DoubleIterator;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLinearPredictor",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLinearPredictor",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "([D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "([D[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeFeatureWeights",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeFeatureWeights",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeWeights",
+        "descriptor": "(Ljava/io/PrintWriter;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numCoords",
+        "descriptor": "()I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setXY",
+        "descriptor": "([[D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getX",
+        "descriptor": "(I)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getY",
+        "descriptor": "(I)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<clinit>",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/BinaryFeature",
+      "density/ClampedFeature",
+      "density/ConstFeature",
+      "density/DoubleIterator",
+      "density/Feature",
+      "density/FeatureGenerator",
+      "density/FeaturedSpace",
+      "density/FeaturedSpace$1",
+      "density/FeaturedSpace$2",
+      "density/FeaturedSpace$Interval",
+      "density/FeaturedSpace$SampleInfo",
+      "density/GridSet",
+      "density/HingeFeature",
+      "density/HingeFeatureGenerator",
+      "density/Params",
+      "density/PolyhedralFeature",
+      "density/ProductFeature",
+      "density/Project",
+      "density/Runner",
+      "density/Sample",
+      "density/ScaledFeature",
+      "density/SquareFeature",
+      "density/ThrFeatureGenerator",
+      "density/ThresholdFeature",
+      "density/Utils",
+      "java/io/BufferedReader",
+      "java/io/FileReader",
+      "java/io/IOException",
+      "java/io/PrintWriter",
+      "java/io/StringWriter",
+      "java/lang/Double",
+      "java/lang/Float",
+      "java/lang/Math",
+      "java/lang/Object",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/util/ArrayList",
+      "java/util/Arrays",
+      "java/util/HashMap",
+      "java/util/StringTokenizer"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/ParallelRun",
+    "fields": [
+      {
+        "name": "threadPool",
+        "descriptor": "Ljava/util/concurrent/ExecutorService;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "tasks",
+        "descriptor": "Ljava/util/Collection;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "verbose",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "<init>",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "clear",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "add",
+        "descriptor": "(Ljava/lang/Runnable;Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "runall",
+        "descriptor": "(Ljava/lang/String;Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "close",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/ParallelRun",
+      "density/ParallelRun$1",
+      "density/Utils",
+      "java/lang/InterruptedException",
+      "java/lang/Object",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/util/ArrayList",
+      "java/util/Collection",
+      "java/util/Iterator",
+      "java/util/concurrent/ExecutionException",
+      "java/util/concurrent/ExecutorService",
+      "java/util/concurrent/Executors",
+      "java/util/concurrent/Future"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/Params",
+    "fields": [],
+    "methods": [
+      {
+        "name": "<init>",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getType",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getParameters",
+        "descriptor": "()[Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setResponsecurves",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isResponsecurves",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPictures",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPictures",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setJackknife",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isJackknife",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setOutputformat",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getOutputformat",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setOutputfiletype",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getOutputfiletype",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setOutputdirectory",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getOutputdirectory",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setProjectionlayers",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getProjectionlayers",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setSamplesfile",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getSamplesfile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setEnvironmentallayers",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getEnvironmentallayers",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setRandomseed",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isRandomseed",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLogscale",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isLogscale",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setWarnings",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isWarnings",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setTooltips",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isTooltips",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAskoverwrite",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAskoverwrite",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setSkipifexists",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isSkipifexists",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setRemoveduplicates",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isRemoveduplicates",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setWriteclampgrid",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isWriteclampgrid",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setWritemess",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isWritemess",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setRandomtestpoints",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getRandomtestpoints",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBetamultiplier",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBetamultiplier",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setMaximumbackground",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getMaximumbackground",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBiasfile",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBiasfile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setTestsamplesfile",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTestsamplesfile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setReplicates",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getReplicates",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setReplicatetype",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getReplicatetype",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPerspeciesresults",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPerspeciesresults",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setWritebackgroundpredictions",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isWritebackgroundpredictions",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBiasisbayesianprior",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isBiasisbayesianprior",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setResponsecurvesexponent",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isResponsecurvesexponent",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLinear",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isLinear",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setQuadratic",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isQuadratic",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setProduct",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isProduct",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setThreshold",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isThreshold",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setHinge",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isHinge",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPolyhedral",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPolyhedral",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAddsamplestobackground",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAddsamplestobackground",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAddallsamplestobackground",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAddallsamplestobackground",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAutorun",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAutorun",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDosqrtcat",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isDosqrtcat",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setWriteplotdata",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isWriteplotdata",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setFadebyclamping",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isFadebyclamping",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setExtrapolate",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isExtrapolate",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setVisible",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isVisible",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAutofeature",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAutofeature",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setGivemaxaucestimate",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isGivemaxaucestimate",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDoclamp",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isDoclamp",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setOutputgrids",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isOutputgrids",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPlots",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPlots",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAppendtoresultsfile",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAppendtoresultsfile",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setParallelupdatefrequency",
+        "descriptor": "(I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getParallelupdatefrequency",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setMaximumiterations",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getMaximumiterations",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setConvergencethreshold",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getConvergencethreshold",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAdjustsampleradius",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getAdjustsampleradius",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setThreads",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getThreads",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLq2lqptthreshold",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getLq2lqptthreshold",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setL2lqthreshold",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getL2lqthreshold",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setHingethreshold",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getHingethreshold",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBeta_threshold",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBeta_threshold",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBeta_categorical",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBeta_categorical",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBeta_lqp",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBeta_lqp",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBeta_hinge",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBeta_hinge",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setBiastype",
+        "descriptor": "(I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBiastype",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setLogfile",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getLogfile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setScientificpattern",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getScientificpattern",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setCache",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isCache",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setCachefeatures",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isCachefeatures",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDefaultprevalence",
+        "descriptor": "(D)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDefaultprevalence",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setApplythresholdrule",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getApplythresholdrule",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "togglelayertype",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "togglespeciesselected",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "togglelayerselected",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setVerbose",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isVerbose",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setAllowpartialdata",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isAllowpartialdata",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPrefixes",
+        "descriptor": "(Z)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPrefixes",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPrintversion",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isPrintversion",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setNodata",
+        "descriptor": "(I)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getNodata",
+        "descriptor": "()I",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setNceas",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isNceas",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setFactorbiasout",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getFactorbiasout",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setPriordistribution",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getPriordistribution",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setDebiasaverages",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDebiasaverages",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setMinclamping",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isMinclamping",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setManualreplicates",
+        "descriptor": "(Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isManualreplicates",
+        "descriptor": "()Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/Parameter",
+      "density/Params",
+      "density/ParamsPre",
+      "java/lang/String",
+      "java/lang/StringBuilder"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/ParamsPre",
+    "fields": [
+      {
+        "name": "species",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "layers",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "layerTypes",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "unusedLayers",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "toggleType",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "toggleSelectedSamples",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "toggleSelectedLayers",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "betaMap",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "paramsJavadoc",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "commandLine",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "logistic",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cloglog",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "occurrenceProbabilityTransform",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "occurrenceProbability",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cumulative",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "allowpartialdata",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "init",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "readFromArgs",
+        "descriptor": "([Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "parseParam",
+        "descriptor": "(Ljava/lang/String;)Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setSelections",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getSelectedBits",
+        "descriptor": "([Ljava/lang/String;Ljava/util/ArrayList;Z)[Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getSelected",
+        "descriptor": "([Ljava/lang/String;Ljava/util/ArrayList;)[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getSelected",
+        "descriptor": "([Ljava/lang/String;Ljava/util/ArrayList;Z)[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "write",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "check",
+        "descriptor": "([Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "checkError",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "typesafe",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "main",
+        "descriptor": "([Ljava/lang/String;)V",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/Csv",
+      "density/Csv$Applier",
+      "density/DirectorySelect",
+      "density/FileSelect",
+      "density/Layer",
+      "density/Parameter",
+      "density/Parameter$Type",
+      "density/Parameters",
+      "density/ParamsPre",
+      "density/ParamsPre$1",
+      "density/SampleSet2",
+      "density/Utils",
+      "java/io/BufferedReader",
+      "java/io/File",
+      "java/io/FileReader",
+      "java/io/IOException",
+      "java/io/PrintStream",
+      "java/lang/Boolean",
+      "java/lang/Class",
+      "java/lang/IllegalArgumentException",
+      "java/lang/Object",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/lang/System",
+      "java/util/ArrayList",
+      "java/util/Arrays",
+      "java/util/HashMap",
+      "java/util/Iterator"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/Project",
+    "fields": [
+      {
+        "name": "gridMap",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "clampedGridMap",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "linearPredictorNormalizer",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "densityNormalizer",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "numPointsForNormalizer",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "gridDir",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "gs",
+        "descriptor": "Ldensity/GridSetFromFile;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doClamp",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "priorDistribution",
+        "descriptor": "Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "needLayers",
+        "descriptor": "[Ldensity/Layer;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "entropy",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "prednoclamp",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "predclamp",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "outGridHasData",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "params",
+        "descriptor": "Ldensity/Params;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "raw2cum",
+        "descriptor": "[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "allFeatures",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "mapping",
+        "descriptor": "Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "exponent",
+        "descriptor": "Z",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "varmap",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "<init>",
+        "descriptor": "(Ldensity/Params;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "is",
+        "descriptor": "(Ljava/lang/String;)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cumulative",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "allGrids",
+        "descriptor": "()[Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "allClampedGrids",
+        "descriptor": "()[Ldensity/Project$ClampedGrid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getGrid",
+        "descriptor": "(Ljava/lang/String;)Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getClampedGrid",
+        "descriptor": "(Ljava/lang/String;)Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "revGrid",
+        "descriptor": "(Ldensity/Grid;)Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "mapGrid",
+        "descriptor": "(Ljava/lang/String;)Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newGrid",
+        "descriptor": "(Ljava/lang/String;)Ldensity/Grid;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doProject",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doProject",
+        "descriptor": "(Ljava/lang/String;Ldensity/GridSetFromFile;Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doProject",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "gridNames",
+        "descriptor": "()Ljava/util/HashSet;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "close",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "projectGrid",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)[Ldensity/Grid;",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "logistic",
+        "descriptor": "(DD)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "logistic",
+        "descriptor": "(DDD)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "cloglog",
+        "descriptor": "(DD)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "occurrenceProbability",
+        "descriptor": "(DD)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "main",
+        "descriptor": "([Ljava/lang/String;)V",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "readCumulativeIndex",
+        "descriptor": "(Ljava/lang/String;)[[D",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "rawcumaa2raw2cum",
+        "descriptor": "(Ljava/util/ArrayList;Ljava/util/ArrayList;)[[D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "interpolateCumulative",
+        "descriptor": "([[DD)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "interpolateCumulative",
+        "descriptor": "([D[DD)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/Csv",
+      "density/Csv$Applier",
+      "density/Extractor",
+      "density/Grid",
+      "density/GridDimension",
+      "density/GridSetFromFile",
+      "density/GridWriter",
+      "density/LazyGrid",
+      "density/Params",
+      "density/Project",
+      "density/Project$1",
+      "density/Project$2",
+      "density/Project$3",
+      "density/Project$4",
+      "density/Project$5",
+      "density/Project$BinaryGrid",
+      "density/Project$ClampedGrid",
+      "density/Project$HingeGrid",
+      "density/Project$LinearGrid",
+      "density/Project$Pfeature",
+      "density/Project$PolyhedralGrid",
+      "density/Project$ProductGrid",
+      "density/Project$ScaledGrid",
+      "density/Project$SquareGrid",
+      "density/Project$ThresholdGrid",
+      "density/Utils",
+      "java/io/BufferedReader",
+      "java/io/File",
+      "java/io/FileReader",
+      "java/io/IOException",
+      "java/io/PrintStream",
+      "java/io/Reader",
+      "java/io/StringReader",
+      "java/lang/Double",
+      "java/lang/Math",
+      "java/lang/Object",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/lang/System",
+      "java/util/ArrayList",
+      "java/util/Arrays",
+      "java/util/Collection",
+      "java/util/HashMap",
+      "java/util/HashSet",
+      "java/util/Iterator",
+      "java/util/Set",
+      "java/util/StringTokenizer"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/Runner",
+    "fields": [
+      {
+        "name": "gs",
+        "descriptor": "Ldensity/GridSet;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "sampleSet",
+        "descriptor": "Ldensity/SampleSet;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "testSampleSet",
+        "descriptor": "Ldensity/SampleSet;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "projectPrefix",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "params",
+        "descriptor": "Ldensity/Params;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "results",
+        "descriptor": "Ldensity/CsvWriter;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "gui",
+        "descriptor": "Ldensity/GUI;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "theSpecies",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "nf",
+        "descriptor": "Ljava/text/NumberFormat;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "projectedGrids",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writtenGrid",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "aucmax",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "applyThresholdValue",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "samplesAddedToFeatures",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "raw2cumfile",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "parallelRunner",
+        "descriptor": "Ldensity/ParallelRun;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "coords",
+        "descriptor": "[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "speciesCount",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "allLayers",
+        "descriptor": "[Ldensity/Layer;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlout",
+        "descriptor": "Ljava/io/PrintWriter;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "startedPictureHtmlSection",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "contributions",
+        "descriptor": "[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TAREA",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TTRAINO",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TTESTO",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TCUM",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TOCCPROB",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "TTHRESH",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "beta_lqp",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "beta_thr",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "beta_hge",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "beta_cat",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "plot",
+        "descriptor": "Lptolemy/plot/MyPlot;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "plot2",
+        "descriptor": "Lptolemy/plot/MyPlot;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "is",
+        "descriptor": "(Ljava/lang/String;)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "occurrenceProbability",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cumulative",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicates",
+        "descriptor": "()I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicates",
+        "descriptor": "(Ljava/lang/String;)I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "threads",
+        "descriptor": "()I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "outDir",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "biasFile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "testSamplesFile",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "environmentalLayers",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "projectionLayers",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "betaMultiplier",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "outputFileType",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cv",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "bootstrap",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "subsample",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "raw2cumfile",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "(Ldensity/Params;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "popupError",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/Throwable;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "stop",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "trueFeatureLayers",
+        "descriptor": "()[Ldensity/Layer;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "isTrueBaseFeature",
+        "descriptor": "(Ldensity/Feature;)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTrueBaseFeatures",
+        "descriptor": "([Ldensity/Feature;)[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "gridsFromFile",
+        "descriptor": "()Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "initializeGrids",
+        "descriptor": "()Ldensity/GridSet;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "end",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "start",
+        "descriptor": "()V",
+        "access_hex": "0x21",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeNovel",
+        "descriptor": "([Ldensity/Feature;Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeExplain",
+        "descriptor": "(ZLjava/io/File;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "maybeReplicateHtml",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeReplicateGridsAndPics",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicateHtmlPage",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicatedContributions",
+        "descriptor": "(Ljava/lang/String;)[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getJackMean",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicatedJackknife",
+        "descriptor": "(Ljava/io/PrintWriter;Ljava/lang/String;[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicatedProfiles",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolate",
+        "descriptor": "(DDI)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDoubleCol",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getDoubleCol",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;DD)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolateColsPlot",
+        "descriptor": "([[D[[DLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;[Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolateColsPlot",
+        "descriptor": "([[D[[[DLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;[Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "unionCategories",
+        "descriptor": "([[D)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolateCatValues",
+        "descriptor": "([[D[[D[D)[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolateValues",
+        "descriptor": "([[D[[DIDD)[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "replicatedROCplot",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "startHtmlPage",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlputs",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlputs",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlputsn",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlputs",
+        "descriptor": "(Ljava/lang/String;[Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeHtmlDetails",
+        "descriptor": "(Ldensity/Runner$MaxentRunResults;DDDD)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "regularizationConstants",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makePicture",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Sample;[Ldensity/Sample;Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makePicture",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Sample;[Ldensity/Sample;Ljava/lang/String;Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makePNG",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makePNG",
+        "descriptor": "(Ldensity/Grid;Ljava/lang/String;[Ldensity/Sample;[Ldensity/Sample;ZLjava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "htmlLink",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;II)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makePicture",
+        "descriptor": "(Ldensity/Grid;Ljava/lang/String;[Ldensity/Sample;[Ldensity/Sample;Ljava/lang/String;Z)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "hasAllData",
+        "descriptor": "(Ldensity/Sample;[Ldensity/Feature;)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "withAllData",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;)[Ldensity/Sample;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "featuresWithSamples",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;)[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "createProfiles",
+        "descriptor": "([Ldensity/Feature;Ljava/lang/String;[Ldensity/Sample;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "onlyOneFeature",
+        "descriptor": "([Ldensity/Feature;Ldensity/Feature;)[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "oneVarResponseRun",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "sampleAverages",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;[[D[Z)[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeSampleAverages",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "createProfiles",
+        "descriptor": "(Ljava/lang/String;[Ldensity/Feature;[Ldensity/Sample;[[D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "responsePlotData",
+        "descriptor": "(Ldensity/Grid;Ljava/util/HashMap;Ljava/lang/String;DD[DZ)[[D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "dump",
+        "descriptor": "(Ljava/util/HashMap;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "leaveOneOutRun",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;[Ldensity/Sample;I[D[D[DLdensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "onlyOneRun",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;[Ldensity/Sample;I[D[D[DLdensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "jackknifeGain",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;[Ldensity/Sample;DDD)[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeJackknifePlots",
+        "descriptor": "(Ljava/io/PrintWriter;Ljava/lang/String;[D[D[D[Ldensity/Feature;DDDZLjava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeJackknifePlot",
+        "descriptor": "([D[Ldensity/Feature;Ljava/lang/String;DLjava/io/File;ZLjava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "recordTypeName",
+        "descriptor": "(I)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "maxentRun",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;)Ldensity/Runner$MaxentRunResults;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "maxentRun",
+        "descriptor": "([Ldensity/Feature;[Ldensity/Sample;[Ldensity/Sample;)Ldensity/Runner$MaxentRunResults;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeContributions",
+        "descriptor": "([[DLjava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "determineContributions",
+        "descriptor": "(Ldensity/FeaturedSpace;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeLog",
+        "descriptor": "(Ljava/lang/String;[Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeLog",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeCumulativeIndex",
+        "descriptor": "([DLjava/lang/String;Ldensity/FeaturedSpace;DD[Ldensity/Feature;D)[[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "quote",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "quotedCsv",
+        "descriptor": "([Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolate",
+        "descriptor": "(DI[D[D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "omissionrate",
+        "descriptor": "([DD)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "initThreshold",
+        "descriptor": "([Ldensity/Runner$Thresholdinfo;ILjava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "recordThreshold",
+        "descriptor": "(Ldensity/Runner$Thresholdinfo;D[D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "recordThreshold",
+        "descriptor": "(Ldensity/Runner$Thresholdinfo;D[DZ)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeThresholds",
+        "descriptor": "([Ldensity/Runner$Thresholdinfo;I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "exactBinomial",
+        "descriptor": "(IID)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "binomial",
+        "descriptor": "(IDD)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "cPhi",
+        "descriptor": "(D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeFeatures",
+        "descriptor": "([Ldensity/Feature;)[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "makeFeatures",
+        "descriptor": "([Ldensity/Feature;ZZ)[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "revFeature",
+        "descriptor": "(Ldensity/Feature;)Ldensity/Feature;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "naturallyClamped",
+        "descriptor": "(Ldensity/Feature;Ljava/lang/String;)Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "interpolate",
+        "descriptor": "([I[DI)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "autoSetBeta",
+        "descriptor": "([Ldensity/Feature;I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "autoSetActive",
+        "descriptor": "([Ldensity/Feature;I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writeSummary",
+        "descriptor": "(Ldensity/Runner$MaxentRunResults;DDDDLdensity/CsvWriter;[Ldensity/Feature;[[DDD[D)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTestGain",
+        "descriptor": "(Ldensity/FeaturedSpace;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "initPlots",
+        "descriptor": "(ZLdensity/FeaturedSpace;DD)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "addPlotPoints",
+        "descriptor": "(DDDDZ)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "writePlots",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/AvgStderr",
+      "density/BinaryFeature",
+      "density/CachedScaledFeature",
+      "density/ClampedFeature",
+      "density/Csv",
+      "density/CsvWriter",
+      "density/Display",
+      "density/DoubleIndexSort",
+      "density/DoubleIterator",
+      "density/Extractor",
+      "density/Feature",
+      "density/FeatureWithSamplesAsPoints",
+      "density/FeaturedSpace",
+      "density/Grid",
+      "density/GridDimension",
+      "density/GridSet",
+      "density/GridSetFromFile",
+      "density/HingeGeneratorFeature",
+      "density/Layer",
+      "density/LayerFeature",
+      "density/LazyGrid",
+      "density/LinearFeature",
+      "density/MyProgressMonitor",
+      "density/ParallelRun",
+      "density/Parameter",
+      "density/Params",
+      "density/PermutationImportance",
+      "density/PolyhedralFeature",
+      "density/ProductFeature",
+      "density/Project",
+      "density/ResponsePlot",
+      "density/Runner",
+      "density/Runner$1",
+      "density/Runner$2",
+      "density/Runner$3",
+      "density/Runner$4",
+      "density/Runner$5",
+      "density/Runner$MaxentRunResults",
+      "density/Runner$Thresholdinfo",
+      "density/Sample",
+      "density/SampleSet",
+      "density/SampleSet2",
+      "density/ScaledFeature",
+      "density/Sequential",
+      "density/ShrunkGrid",
+      "density/SquareFeature",
+      "density/ThrGeneratorFeature",
+      "density/Threshold",
+      "density/Utils",
+      "density/tools/Novel",
+      "java/awt/Color",
+      "java/awt/image/BufferedImage",
+      "java/io/BufferedReader",
+      "java/io/File",
+      "java/io/FileReader",
+      "java/io/FileWriter",
+      "java/io/IOException",
+      "java/io/PrintStream",
+      "java/io/PrintWriter",
+      "java/io/StringWriter",
+      "java/io/Writer",
+      "java/lang/Double",
+      "java/lang/Exception",
+      "java/lang/Integer",
+      "java/lang/Math",
+      "java/lang/Object",
+      "java/lang/Runnable",
+      "java/lang/Runtime",
+      "java/lang/SecurityException",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/lang/System",
+      "java/lang/Thread",
+      "java/text/DecimalFormat",
+      "java/text/NumberFormat",
+      "java/util/ArrayList",
+      "java/util/Arrays",
+      "java/util/Date",
+      "java/util/HashMap",
+      "java/util/HashSet",
+      "java/util/Iterator",
+      "java/util/Locale",
+      "java/util/Random",
+      "java/util/Set",
+      "javax/imageio/ImageIO",
+      "javax/swing/JOptionPane",
+      "ptolemy/plot/MyPlot"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/Sequential",
+    "fields": [
+      {
+        "name": "X",
+        "descriptor": "Ldensity/FeaturedSpace;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "maxIterations",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "iteration",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "reg",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "oldLoss",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "terminationThreshold",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "startTime",
+        "descriptor": "J",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "parallelUpdateFrequency",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "eps",
+        "descriptor": "D",
+        "access_hex": "0x18",
+        "public": false,
+        "static": true,
+        "final": true
+      },
+      {
+        "name": "verbose",
+        "descriptor": "Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "nf",
+        "descriptor": "Ljava/text/NumberFormat;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "lasttime",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "timeIncrement",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "updateCycle",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "recentChange",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "topSelect",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "convergenceTestFrequency",
+        "descriptor": "I",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "previousLoss",
+        "descriptor": "D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "reportStatus",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setParallelUpdateFrequency",
+        "descriptor": "(I)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "<init>",
+        "descriptor": "(Ldensity/FeaturedSpace;Ldensity/Params;)V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getLoss",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getBestFeature",
+        "descriptor": "()Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "searchAlpha",
+        "descriptor": "(Ldensity/Feature;D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newLossChange",
+        "descriptor": "(Ldensity/Feature;D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newLossChange",
+        "descriptor": "(Ldensity/Feature;DI)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "deriv",
+        "descriptor": "(Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "findDerivs",
+        "descriptor": "()[D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "xTy",
+        "descriptor": "([D[D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newtonStep",
+        "descriptor": "([D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "newtonStep",
+        "descriptor": "(Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setReg",
+        "descriptor": "()V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doParallelUpdate",
+        "descriptor": "(I)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "goodAlpha",
+        "descriptor": "(Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "D",
+        "descriptor": "(DDDD)D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "deltaLossBound",
+        "descriptor": "(Ldensity/Feature;)D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getTime",
+        "descriptor": "()D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "reportTime",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "describeIteration",
+        "descriptor": "(Ldensity/Feature;DDDDI)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "setFeatureExpectation",
+        "descriptor": "(Ldensity/Feature;)V",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "([D[Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "increaseLambda",
+        "descriptor": "(Ldensity/Feature;D[Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "featuresToUpdate",
+        "descriptor": "()[Ldensity/Feature;",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "doSequentialUpdate",
+        "descriptor": "(Ldensity/Feature;)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "reduceAlpha",
+        "descriptor": "(D)D",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "terminationTest",
+        "descriptor": "(D)Z",
+        "access_hex": "0x0",
+        "public": false,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "run",
+        "descriptor": "()D",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/DoubleIndexSort",
+      "density/Feature",
+      "density/FeatureGenerator",
+      "density/FeaturedSpace",
+      "density/Params",
+      "density/Sequential",
+      "density/Utils",
+      "java/lang/Double",
+      "java/lang/Math",
+      "java/lang/Object",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/lang/System",
+      "java/text/NumberFormat",
+      "java/util/ArrayList"
+    ]
+  },
+  {
+    "major": 52,
+    "class": "density/Utils",
+    "fields": [
+      {
+        "name": "version",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "interrupt",
+        "descriptor": "Z",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "warnings",
+        "descriptor": "Z",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "verbose",
+        "descriptor": "Z",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "visible",
+        "descriptor": "Z",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "topLevelFrame",
+        "descriptor": "Ljavax/swing/JFrame;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "generator",
+        "descriptor": "Ljava/util/Random;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "userPrefs",
+        "descriptor": "Ljava/util/prefs/Preferences;",
+        "access_hex": "0xa",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "inputFileTypes",
+        "descriptor": "[Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "filenameFilter",
+        "descriptor": "Ljava/io/FilenameFilter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "fileFilter",
+        "descriptor": "Ljavax/swing/filechooser/FileFilter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "logOut",
+        "descriptor": "Ljava/io/PrintStream;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "startTime",
+        "descriptor": "J",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "lastReportedTime",
+        "descriptor": "J",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "lastMem",
+        "descriptor": "J",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "progressMonitor",
+        "descriptor": "Ldensity/MyProgressMonitor;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "lastProgress",
+        "descriptor": "D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "progressMsg",
+        "descriptor": "Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "suppressedWarnings",
+        "descriptor": "Ljava/util/ArrayList;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "chosenWarnOptions",
+        "descriptor": "Ljava/util/HashMap;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      }
+    ],
+    "methods": [
+      {
+        "name": "<init>",
+        "descriptor": "()V",
+        "access_hex": "0x1",
+        "public": true,
+        "static": false,
+        "final": false
+      },
+      {
+        "name": "getVersion",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "getArgs",
+        "descriptor": "([Ljava/lang/String;I)[Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "getJarfileLocation",
+        "descriptor": "()Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "applyStaticParams",
+        "descriptor": "(Ldensity/Params;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "getGridAbsolutePath",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "fileToLayer",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "fileToLayer",
+        "descriptor": "(Ljava/io/File;)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "gridFileNames",
+        "descriptor": "(Ljava/lang/String;)[Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "gridFileNames",
+        "descriptor": "(Ljava/lang/String;Ljava/util/HashSet;)[Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "openLog",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "closeLog",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "echo",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "startTimer",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "echoln",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "echoln",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "reportMemory",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "protectFileName",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "reportDoing",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "reportProgress",
+        "descriptor": "(DLjava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "reportProgress",
+        "descriptor": "(D)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "reportProgress",
+        "descriptor": "(Ljava/lang/String;D)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "logError",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/Throwable;)Ljava/lang/String;",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "popupError",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/Throwable;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "disposeProgressMonitor",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "warn",
+        "descriptor": "(Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "warn2",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "fatalException",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/Throwable;)V",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "testMemory",
+        "descriptor": "(J)Z",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "writer",
+        "descriptor": "(Ljava/io/File;Z)Ljava/io/PrintWriter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "writer",
+        "descriptor": "(Ljava/io/File;)Ljava/io/PrintWriter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "writer",
+        "descriptor": "(Ljava/lang/String;)Ljava/io/PrintWriter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "writer",
+        "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Ljava/io/PrintWriter;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "doubleArrayList2Array",
+        "descriptor": "(Ljava/util/ArrayList;)[D",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "capitalize",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "pngname",
+        "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "pngname",
+        "descriptor": "(Ljava/lang/String;Z)Ljava/lang/String;",
+        "access_hex": "0x9",
+        "public": true,
+        "static": true,
+        "final": false
+      },
+      {
+        "name": "<clinit>",
+        "descriptor": "()V",
+        "access_hex": "0x8",
+        "public": false,
+        "static": true,
+        "final": false
+      }
+    ],
+    "class_references": [
+      "density/DirectorySelect",
+      "density/Display",
+      "density/Grid",
+      "density/GridWriter",
+      "density/MyProgressMonitor",
+      "density/Params",
+      "density/SampleSet",
+      "density/Utils",
+      "density/Utils$1",
+      "density/Utils$2",
+      "java/io/File",
+      "java/io/FileOutputStream",
+      "java/io/IOException",
+      "java/io/PrintStream",
+      "java/io/PrintWriter",
+      "java/lang/Boolean",
+      "java/lang/Class",
+      "java/lang/ClassLoader",
+      "java/lang/Double",
+      "java/lang/Exception",
+      "java/lang/Math",
+      "java/lang/Object",
+      "java/lang/OutOfMemoryError",
+      "java/lang/Runtime",
+      "java/lang/String",
+      "java/lang/StringBuilder",
+      "java/lang/System",
+      "java/lang/Throwable",
+      "java/net/URL",
+      "java/util/ArrayList",
+      "java/util/Arrays",
+      "java/util/HashMap",
+      "java/util/HashSet",
+      "java/util/Iterator",
+      "java/util/Locale",
+      "java/util/Properties",
+      "java/util/prefs/Preferences",
+      "javax/swing/JOptionPane"
+    ]
+  }
+]

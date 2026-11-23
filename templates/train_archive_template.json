@@ -1,0 +1,16 @@
+{
+  "samples": "D:/maxent-work/data/samples.csv",
+  "environment": "D:/maxent-work/data/environment",
+  "outputDirectory": "D:/maxent-work/jobs/train-example",
+  "options": {
+    "outputformat": "cloglog",
+    "replicates": 3,
+    "replicatetype": "crossvalidate",
+    "threads": 1,
+    "randomseed": false,
+    "maximumiterations": 500,
+    "pictures": true,
+    "responsecurves": true,
+    "jackknife": true
+  }
+}

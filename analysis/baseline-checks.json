@@ -1,0 +1,65 @@
+[
+  {
+    "check": "repeat_exact_match",
+    "kind": "swd",
+    "file": "synthetic_species.lambdas",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "swd",
+    "file": "synthetic_species.csv",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "swd",
+    "file": "synthetic_species_omission.csv",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "swd",
+    "file": "synthetic_species_samplePredictions.csv",
+    "passed": true
+  },
+  {
+    "check": "swd_prediction_range",
+    "count": 144,
+    "min": 3.506762e-05,
+    "max": 0.8876112,
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "raster",
+    "file": "synthetic_species.lambdas",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "raster",
+    "file": "synthetic_species.asc",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "raster",
+    "file": "synthetic_species_omission.csv",
+    "passed": true
+  },
+  {
+    "check": "repeat_exact_match",
+    "kind": "raster",
+    "file": "synthetic_species_samplePredictions.csv",
+    "passed": true
+  },
+  {
+    "check": "raster_predictions_and_nodata",
+    "cells": 144,
+    "nodata_cells": 1,
+    "min": 3.82104e-05,
+    "max": 0.886164,
+    "passed": true
+  }
+]

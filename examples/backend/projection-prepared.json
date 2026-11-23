@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "model": "D:/models/species-a",
+  "outputDirectory": "D:/jobs/prepared-species-a",
+  "blockRows": 64,
+  "options": {"outputformat": "cloglog", "doclamp": true},
+  "scenarios": [{"id": "current", "preparedInputs": "D:/prepared/current-bio1-bio12"}],
+  "products": [{"id": "binary", "kind": "binary", "format": "mxe", "threshold": 0.4, "thresholdScale": "cloglog"}]
+}

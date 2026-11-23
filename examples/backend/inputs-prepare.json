@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "outputDirectory": "D:/prepared/current-bio1-bio12",
+  "layers": {
+    "bio1": "D:/env/current/bio1.mxe",
+    "bio12": "D:/env/current/bio12.mxe"
+  }
+}

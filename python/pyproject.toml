@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maxent-matrix"
+version = "2.0.0"
+description = "Python SDK for MaxEnt SDM matrix projections"
+requires-python = ">=3.9"
+license = "MIT"
+
+[project.optional-dependencies]
+rasterio = ["rasterio"]
+
+[tool.setuptools]
+packages = ["maxent_matrix"]
+
+[tool.setuptools.package-data]
+maxent_matrix = ["py.typed"]

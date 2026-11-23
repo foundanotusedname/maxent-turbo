@@ -1,0 +1,6 @@
+{
+  "lambdas": "D:/existing/species.lambdas",
+  "outputDirectory": "D:/models/species-a",
+  "defaults": {"outputformat": "cloglog", "doclamp": true},
+  "metadata": {"species": "species-a", "source": "existing study"}
+}
