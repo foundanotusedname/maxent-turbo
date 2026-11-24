@@ -1,5 +1,6 @@
 package density;
 
+import density.backend.JvmArguments;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.LinkedHashSet;
@@ -25,7 +26,7 @@ public final class BackendTraining extends Runner {
 
     public static void main(String[] args) throws IOException {
         Params params = new Params();
-        if (params.readFromArgs(args) != null) throw new IllegalArgumentException("Invalid training parameters");
+        if (params.readFromArgs(JvmArguments.decode(args)) != null) throw new IllegalArgumentException("Invalid training parameters");
         params.setVisible(false);
         params.setOutputgrids(false);
         params.setProjectionlayers("");

@@ -13,7 +13,7 @@ public final class BackendCli {
     public static void main(String[] args) {
         PrintStream response=System.out; System.setOut(System.err);
         long started=System.nanoTime();
-        List<String> arguments=new ArrayList<String>(Arrays.asList(args));
+        List<String> arguments=new ArrayList<String>(Arrays.asList(JvmArguments.decode(args)));
         boolean streaming=arguments.remove("--progress-events");
         String command=arguments.isEmpty() ? "help" : arguments.get(0); int exit=0; Map<String,Object> envelope;
         Consumer<Map<String,Object>> events=streaming ? event -> {

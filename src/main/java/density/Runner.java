@@ -300,7 +300,7 @@ public class Runner {
 	if (Utils.progressMonitor!=null)
 	    Utils.progressMonitor.setMaximum(100);
 	
-	Utils.generator = new Random(!params.isRandomseed() ? 0 : System.currentTimeMillis());
+	Utils.generator = new Random(params.isRandomseed() ? System.currentTimeMillis() : params.getRandomseedvalue());
 	gs = initializeGrids();
 	if (Utils.interrupt || gs==null) return;
 
@@ -362,7 +362,7 @@ public class Runner {
 	}
 	if (testSamplesFile().equals("") && params.getint("randomTestPoints")!=0) {
 	    SampleSet train=null;
-	    if (!is("randomseed")) Utils.generator = new Random(11111);
+	    if (!is("randomseed")) Utils.generator = new Random(params.getRandomseedvalue() == 0 ? 11111 : params.getRandomseedvalue() + 11111);
 	    testSampleSet = 
 		sampleSet.randomSample(params.getint("randomTestPoints"));
 	}

@@ -16,6 +16,12 @@ __pycache__/
 /analysis/error-behavior.json
 /analysis/parallel-diagnostics.json
 
+# Runtime jobs and logs
+.maxent-jobs/
+*.log
+hs_err_pid*.log
+outputs/
+
 # Editor and OS files.
 .idea/
 .vscode/

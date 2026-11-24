@@ -27,6 +27,8 @@ public final class TrainingService {
 
     private static Map<String,Object> train(Map<String,Object> request, boolean archive)throws IOException,InterruptedException {
         Map<String,Object> safeRequest=Json.object(Json.parse(Json.stringify(request)));
+        if (safeRequest.containsKey("progressSnapshots") && !(safeRequest.get("progressSnapshots") instanceof Boolean))
+            throw new IllegalArgumentException("Expected boolean progressSnapshots");
         Path samples=path(safeRequest,"samples"), environment=path(safeRequest,"environment"), output=path(safeRequest,"outputDirectory");
         if(!Files.isRegularFile(samples) || (!Files.isDirectory(environment) && !Files.isRegularFile(environment))) throw new IOException("Missing training inputs");
         if(samples.startsWith(output) || environment.startsWith(output) || (Files.isDirectory(environment) && output.startsWith(environment)))
@@ -64,31 +66,48 @@ public final class TrainingService {
         }
         Files.createDirectory(raw);
         FilesEx.writeJson(output.resolve("training-request.json"),safeRequest);
+        Path progressFile = Boolean.TRUE.equals(safeRequest.get("progressSnapshots"))
+                ? output.resolve("training-progress.json") : null;
+        Path portableJar=JobService.portableClasspathJar();
         List<String> command=new ArrayList<String>();
         String javaName=System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win") ? "java.exe" : "java";
         command.add(Paths.get(System.getProperty("java.home"),"bin",javaName).toString());
         command.add("-Xms16m"); command.add("-Xmx"+Runtime.getRuntime().maxMemory());
         command.add("-Djava.awt.headless=true");
+        command.add(JvmArguments.JVM_OPTION);
+        String encodedProgress = progressFile == null ? null
+                : "-D" + TrainingProgress.FILE_PROPERTY + "=" + JvmArguments.encode(progressFile.toString());
+        if (encodedProgress != null) command.add(encodedProgress);
         if (archive) command.add("-Dfile.encoding=UTF-8");
-        command.add("-cp"); command.add(absoluteClasspath());
+        command.add("-cp"); command.add(portableJar==null ? JobService.absoluteClasspath() : portableJar.getFileName().toString());
         command.add(archive ? ArchiveTraining.class.getName() : BackendTraining.class.getName());
         List<String> keys=new ArrayList<String>(options.keySet()); Collections.sort(keys);
+        List<String> trainingArguments = new ArrayList<>();
         for(String key:keys) {
             Object value=options.get(key);
-            if(value instanceof List) for(Object item:(List<?>)value) command.add(key+"="+item);
-            else command.add(key+"="+value);
+            if(value instanceof List) for(Object item:(List<?>)value) trainingArguments.add(key+"="+item);
+            else trainingArguments.add(key+"="+value);
         }
+        List<String> readableCommand = new ArrayList<>(command);
+        readableCommand.remove(JvmArguments.JVM_OPTION);
+        if (encodedProgress != null)
+            readableCommand.set(readableCommand.indexOf(encodedProgress),
+                    "-D" + TrainingProgress.FILE_PROPERTY + "=" + progressFile);
+        readableCommand.addAll(trainingArguments);
+        for(String argument:trainingArguments) command.add(JvmArguments.encode(argument));
         Map<String,Object> provenance=new LinkedHashMap<String,Object>();
         provenance.put("schemaVersion",1); provenance.put("request",safeRequest); provenance.put("inputs",inputs); provenance.put("options",options);
-        provenance.put("command",command); provenance.put("startedAtMillis",System.currentTimeMillis());
+        provenance.put("command",readableCommand); provenance.put("launchCommand",command);
+        provenance.put("startedAtMillis",System.currentTimeMillis());
         provenance.put("stdout","training-stdout.log"); provenance.put("stderr","training-stderr.log"); provenance.put("status","running");
         FilesEx.writeJson(output.resolve("training.json"),provenance);
         Map<String,Object> result=new LinkedHashMap<String,Object>(); result.put("outputDirectory",output.toString());
         Process process=null;
         try {
             if(Files.exists(output.resolve("CANCEL"))) throw new CancellationException("Training cancelled");
+            TrainingProgress.stage(progressFile, "Starting MaxEnt training");
             ProcessBuilder builder=new ProcessBuilder(command);
-            builder.directory(raw.toFile());
+            builder.directory(portableJar==null ? raw.toFile() : portableJar.getParent().toFile());
             builder.redirectOutput(output.resolve("training-stdout.log").toFile()); builder.redirectError(output.resolve("training-stderr.log").toFile());
             process=builder.start();
             while(!process.waitFor(200,TimeUnit.MILLISECONDS)) {
@@ -105,6 +124,7 @@ public final class TrainingService {
             Map<String,Object> defaults=new LinkedHashMap<String,Object>();
             for(String key:Arrays.asList("outputformat","doclamp","extrapolate","minclamping","fadebyclamping","defaultprevalence")) if(options.containsKey(key)) defaults.put(key,options.get(key));
             if (archive) {
+                TrainingProgress.stage(progressFile, "Archiving trained models");
                 archiveModels(raw, output, lambdas, defaults, provenance, result);
             } else {
                 // Validate every candidate before exporting any bundle; exit 0 alone is insufficient.
@@ -248,11 +268,5 @@ public final class TrainingService {
             }
         }
         result.put("files",hashes); return result;
-    }
-    private static String absoluteClasspath() {
-        String[] entries=System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator));
-        StringBuilder result=new StringBuilder();
-        for(String entry:entries) { if(result.length()>0) result.append(File.pathSeparator); result.append(Paths.get(entry.isEmpty()?".":entry).toAbsolutePath().normalize()); }
-        return result.toString();
     }
 }

@@ -1,6 +1,7 @@
 package density;
 
 import density.backend.FilesEx;
+import density.backend.JvmArguments;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,7 +75,7 @@ public final class ArchiveTraining extends Runner {
 
     public static void main(String[] args) throws IOException {
         Params params = new Params();
-        if (params.readFromArgs(args) != null) throw new IllegalArgumentException("Invalid training parameters");
+        if (params.readFromArgs(JvmArguments.decode(args)) != null) throw new IllegalArgumentException("Invalid training parameters");
         params.setVisible(false);
         Utils.applyStaticParams(params);
         params.setSelections();

@@ -54,6 +54,7 @@
 | --- | --- |
 | `schemaVersion` | 固定为 `1`。 |
 | `outputDirectory` | 新作业目录或同一份可恢复作业的输出目录。 |
+| `outputLayout`、`productDirectory` | 默认 `scenario-first`。选择 `species-first` 时矩阵产品写入 `<productDirectory>/<species>/projections/<scenario>/`。省略 `productDirectory` 时使用作业目录。指定单独的绝对产品根时，作业日志、检查点与摘要仍存放在 `outputDirectory`。 |
 | `scenarios` | 至少一个情景，每项通过 `id` 命名，`layers` 把变量名映射到 GeoTIFF 或 MXE 文件。可只选当前、只选未来或同时选择多组情景。 |
 | `models` | 至少一个模型，每项提供 `id`、`package`。省略 `members` 时使用归档内全部成员，也可给出 `["rep-0","rep-1"]` 之类的成员列表。 |
 | `products` | 至少一个产品，每项提供 `id` 与 `kind`。产品类型可为 `continuous`、`binary`、`clamping`，聚合方式可为 `mean`、`std`、`member`。二值产品增加 `threshold`。 |
@@ -112,6 +113,8 @@ Java 嵌入调用可用 `density.backend.MatrixProjection.plan(request)`、`Matr
 ## 断点恢复
 
 `resume <outputDirectory> --progress-events` 根据同一作业的记录恢复。保留整个输出目录及原模型和图层。需要更换输入、预测选项或产品时，为新请求选择新的输出目录。发布版使用 `matrix-4` 检查点格式。继续旧 `matrix-3` 作业时使用当时的 JAR。已有模型归档可供新版的新作业读取。
+
+物种优先输出的恢复还需要保留对应的产品目录与所有 `.matrix-owner-*` 记录。其他作业不能覆盖已有归属的物种情景目录。训练可选 `progressSnapshots: true`，在当前尝试目录的 `training-progress.json` 提供阶段和可用的阶段百分比。
 
 ## Python SDK
 

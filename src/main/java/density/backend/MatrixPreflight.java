@@ -1,6 +1,7 @@
 package density.backend;
 
 import java.io.IOException;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -34,6 +35,7 @@ public final class MatrixPreflight {
             }
             try {
                 JobStore.separate(plan.output, JobStore.inputs("matrix-project", request));
+                if (plan.speciesFirst) MatrixOutput.validateSpeciesFolders(plan, MatrixProjection.fingerprint(plan.request));
                 capacity(plan, report, diagnostics);
             } catch (IOException | IllegalArgumentException | ArithmeticException failure) {
                 diagnostics.add(issue("OUTPUT_UNAVAILABLE", message(failure),
@@ -202,13 +204,28 @@ public final class MatrixPreflight {
         report.put("workerHeapMiB", plan.workerHeapMiB);
         report.put("memoryBudgetMiB", plan.memoryMiB);
         report.put("outputDirectory", plan.output.toString());
-        Path parent = plan.output;
-        while (parent != null && Files.notExists(parent)) parent = parent.getParent();
-        if (parent == null || !Files.isDirectory(parent) || !Files.isWritable(parent))
-            throw new IOException("Output directory or nearest existing parent is not writable: " + plan.output);
-        long usable = Files.getFileStore(parent).getUsableSpace();
+        FileStore jobStore = Files.getFileStore(MatrixOutput.writableAncestor(plan.output));
+        FileStore productStore = plan.productDirectory.equals(plan.output) ? jobStore
+                : Files.getFileStore(MatrixOutput.writableAncestor(plan.productDirectory));
+        long usable = productStore.getUsableSpace();
         report.put("usableSpaceBytes", usable);
-        if (usable < needed) diagnostics.add(issue("INSUFFICIENT_SPACE", "Output and checkpoints require up to " + needed +
+        if (plan.speciesFirst) {
+            report.put("outputLayout", "species-first");
+            report.put("productDirectory", plan.productDirectory.toString());
+        }
+        if (jobStore.equals(productStore)) {
+            checkSpace(diagnostics, "Output and checkpoints", needed, usable);
+        } else {
+            long checkpointUsable = jobStore.getUsableSpace();
+            report.put("checkpointUsableSpaceBytes", checkpointUsable);
+            report.put("estimatedCheckpointBytes", scratchBytes);
+            checkSpace(diagnostics, "GeoTIFF products", outputBytes, usable);
+            checkSpace(diagnostics, "Job checkpoints", scratchBytes, checkpointUsable);
+        }
+    }
+
+    private static void checkSpace(List<Map<String,Object>> diagnostics, String description, long needed, long usable) {
+        if (usable < needed) diagnostics.add(issue("INSUFFICIENT_SPACE", description + " require up to " + needed +
                 " bytes, but only " + usable + " bytes are available.", "Use a drive with more free space or select fewer products, models or scenarios."));
     }
 

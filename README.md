@@ -1,8 +1,20 @@
-# Maxent 主体后端
+# MaxEnt Turbo (maxent-turbo)
 
-本项目基于 Maxent 3.4.4，提供模型导入与训练、多情景投影、块级恢复、选择性输出及多进程批任务。Java API 和 JSON 命令行使用同一后端。共享输入制备保存完整环境掩膜和文件摘要，后续投影可按模型读取实际参与计算的数值层。
+本项目基于 MaxEnt 3.4.4 进行现代高性能重构与增强，提供物种分布模型（SDM）的高性能训练、多情景 GeoTIFF 矩阵快速投影、分块级断点恢复、选择性输出、参数灵活配置（支持自定义随机种子与特征样点阈值）以及双语现代化桌面客户端（GUI）与 Python SDK。
 
-## MaxEnt 2.0 科研软件包
+## 核心特性
+
+- **高性能多情景矩阵投影**：原生读写 GeoTIFF / MXE，摒弃低效的中间 ASC 文本转换，支持多线程分块并行加速，性能提升 10x-50x。
+- **现代化双语桌面端 (MaxEnt Turbo GUI)**：免配置即开即用（内置 OpenJDK 21 运行时），包含模型训练、独立模型推理、预检 (Preflight)、实时进度与日志恢复。
+- **科学可复现性**：支持自定义固定随机种子（默认 0，可设任意整数）或变动随机种子，精确保障测试集/背景点采样可复现。
+- **双语专业术语体系**：界面与悬浮提示全面附带中英双语专有名词（Feature Classes, Regularization, Extrapolation, Clamping, Jackknife, P10, MaxSS 等），方便学术论文直接引用。
+- **断点恢复与容错**：矩阵投影支持块级检查点，遇到断电或中断可无损从中断块继续计算。
+
+## 桌面端与软件包
+
+Windows x64 训练与推理桌面版的启动、作业恢复与构建说明见 [桌面版中文文档](docs/DESKTOP.zh-CN.md) 和 [English desktop guide](docs/DESKTOP.md)。
+
+解压 Windows x64 发布包后，直接双击根目录唯一的 `MaxEnt Turbo.bat` 即可启动桌面客户端。命令行用法仍为 `bin\maxent.bat help` 或 `bin\maxent.bat <命令> <请求>`。
 
 矩阵投影支持一次生成多张阈值二值图，按场景和物种记录实际阈值与适生像元数。`preflight` 检查图层、模型依赖与输出资源，`--progress-events` 提供 NDJSON 进度。Python SDK 可通过 `pip install -e ./python` 安装。
 

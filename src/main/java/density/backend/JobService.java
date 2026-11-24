@@ -57,7 +57,8 @@ public final class JobService {
         JobStore store=new JobStore(directory); Map<String,Object> wrapper=store.request();
         String kind=(String)wrapper.get("kind"); Map<String,Object> request=Json.object(wrapper.get("request"));
         Object previousHeap=store.state().get("workerHeapMiB");
-        int heap="matrix-project".equals(kind) && previousHeap instanceof Number ? ((Number)previousHeap).intValue() : defaultHeap(kind);
+        int heap=previousHeap instanceof Number ? ((Number)previousHeap).intValue()
+                : ("matrix-project".equals(kind) ? defaultHeap(kind,request) : defaultHeap(kind));
         if(listener==null) return await(launch(kind,request,heap,true));
         if(!"matrix-project".equals(kind)) throw new IllegalArgumentException("Progress events require a matrix-project job");
         return awaitStreaming(launch(kind,request,heap,true,true),listener);
@@ -129,11 +130,13 @@ public final class JobService {
             queued.put("status","queued"); queued.put("generation",token); queued.put("queuedAtMillis",System.currentTimeMillis()); queued.put("workerHeapMiB",heapMiB);
             store.state(queued);
         }
-        List<String> command=workerCommand(store.directory,token,heapMiB);
-        if(streaming) command.add("--progress-events");
+        Path portableJar=portableClasspathJar();
+        List<String> command=workerCommand(store.directory,token,heapMiB,portableJar);
+        if(streaming) command.add(JvmArguments.encode("--progress-events"));
         Process process;
         try {
             ProcessBuilder builder=new ProcessBuilder(command);
+            if(portableJar!=null) builder.directory(portableJar.getParent().toFile());
             if(!streaming) builder.redirectOutput(ProcessBuilder.Redirect.appendTo(store.directory.resolve("stdout.log").toFile()));
             builder.redirectError(ProcessBuilder.Redirect.appendTo(store.directory.resolve("stderr.log").toFile()));
             process=builder.start();
@@ -146,13 +149,28 @@ public final class JobService {
         }
         return new Launch(store,process,queued);
     }
-    static List<String> workerCommand(Path directory,String generation,int heapMiB) {
+    private static List<String> workerCommand(Path directory,String generation,int heapMiB,Path portableJar) {
         String executable=System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win") ? "java.exe" : "java";
         List<String> command=new ArrayList<String>();
         command.add(Paths.get(System.getProperty("java.home"),"bin",executable).toString());
         command.add("-Djava.awt.headless=true"); command.add("-Xms16m"); command.add("-Xmx"+heapMiB+"m");
+        command.add(JvmArguments.JVM_OPTION);
         command.add("-Ddensity.backend.workerHeapMiB="+heapMiB);
-        command.add("-cp"); command.add(absoluteClasspath()); command.add(JobWorker.class.getName()); command.add(directory.toString()); command.add(generation); return command;
+        command.add("-cp");
+        command.add(portableJar==null ? absoluteClasspath() : portableJar.getFileName().toString());
+        command.add(JobWorker.class.getName());
+        command.add(JvmArguments.encode(directory.toString()));
+        command.add(JvmArguments.encode(generation));
+        return command;
+    }
+    /** A relocated Windows ZIP can retain its Unicode directory via the native working directory. */
+    static Path portableClasspathJar() {
+        if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) return null;
+        String classpath = absoluteClasspath();
+        if (classpath.indexOf(File.pathSeparatorChar) >= 0 || classpath.chars().allMatch(c -> c < 128)) return null;
+        Path path = Paths.get(classpath);
+        String filename = path.getFileName().toString();
+        return filename.endsWith(".jar") && filename.chars().allMatch(c -> c < 128) && Files.isRegularFile(path) ? path : null;
     }
     static String absoluteClasspath() {
         StringBuilder result=new StringBuilder();

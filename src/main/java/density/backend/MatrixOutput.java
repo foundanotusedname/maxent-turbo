@@ -1,9 +1,13 @@
 package density.backend;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.*;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** A product's partial TIFF, block index, and durable publication record. */
 final class MatrixOutput {
@@ -23,9 +27,10 @@ final class MatrixOutput {
         this.scenario = scene.id;
         this.threshold = model.thresholds[productIndex];
         layout = scene.layouts[productIndex];
-        String name = model.id + "_" + scenario + "_" + product.id + "_"
-                + layout.sampleType.name().toLowerCase(Locale.ROOT) + ".tif";
-        path = FilesEx.resolveInside(request.output, scene.folder + "/species/" + model.id + "/" + name);
+        String name = filename(model.id, scenario, product.id, layout.sampleType);
+        path = request.speciesFirst
+                ? FilesEx.resolveInside(speciesFolder(request.productDirectory, model.id, scenario), name)
+                : FilesEx.resolveInside(request.output, scene.folder + "/species/" + model.id + "/" + name);
         Files.createDirectories(path.getParent());
         part = path.resolveSibling(name + ".part");
         Path modelWork = FilesEx.resolveInside(work, model.id + "/" + product.id + ".idx");
@@ -54,6 +59,84 @@ final class MatrixOutput {
             writer = new GeoTiffWriter(part, index, layout, committed);
             if (committed > 0) writer.verifyPrefix();
         }
+    }
+
+    private static String filename(String model, String scenario, String product, GeoTiffWriter.SampleType sampleType) {
+        return model + "_" + scenario + "_" + product + "_" + sampleType.name().toLowerCase(Locale.ROOT) + ".tif";
+    }
+
+    static Path speciesFolder(Path root, String model, String scenario) throws IOException {
+        return new JobStore(FilesEx.resolveInside(root, model + "/projections/" + scenario)).directory;
+    }
+
+    static void validateSpeciesFolders(MatrixRequest request, String owner) throws IOException {
+        for (Path folder : request.speciesProductFolders) validateFolder(folder, owner);
+    }
+
+    private static Path marker(Path folder, String owner) { return folder.resolve(".matrix-owner-" + owner); }
+
+    private static void validateFolder(Path folder, String owner) throws IOException {
+        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
+            writableAncestor(folder);
+            return;
+        }
+        if (Files.isRegularFile(marker(folder, owner), LinkOption.NOFOLLOW_LINKS) && Files.isWritable(folder)) return;
+        if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) && Files.isWritable(folder)) {
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
+                if (!entries.iterator().hasNext()) return;
+            }
+        }
+        throw new IOException("Projection destination is not writable or belongs to another job: " + folder);
+    }
+
+    static Path writableAncestor(Path directory) throws IOException {
+        Path parent = directory;
+        while (parent != null && Files.notExists(parent)) parent = parent.getParent();
+        if (parent == null || !Files.isDirectory(parent) || !Files.isWritable(parent))
+            throw new IOException("Output directory or nearest existing parent is not writable: " + directory);
+        return parent;
+    }
+
+    static void claimSpeciesFolders(MatrixRequest request, String owner) throws IOException {
+        if (!request.speciesFirst) return;
+        Files.createDirectories(request.productDirectory);
+        Path lock = FilesEx.resolveInside(request.productDirectory, ".matrix-products.lock");
+        if (Files.isSymbolicLink(lock)) throw new IOException("Symlinked projection destination lock: " + lock);
+        try (FileChannel channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock ignored = MatrixProjection.acquire(channel)) {
+            validateSpeciesFolders(request, owner);
+            for (Path folder : request.speciesProductFolders) {
+                Files.createDirectories(folder);
+                Path marker = marker(folder, owner);
+                if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
+            }
+        }
+    }
+
+    /** Verify external products against the immutable job request without needing any input files. */
+    static Set<Path> speciesArtifacts(Path job, Map<String,Object> request) throws IOException {
+        Path root = MatrixRequest.productDirectory(request, job, true);
+        String owner = MatrixProjection.fingerprint(request);
+        String scale = (String) request.getOrDefault("outputScale", "cloglog");
+        PipelineProductProfile profile = PipelineProductProfile.parse(request.get("productProfile"), scale);
+        Set<Path> expected = new HashSet<Path>();
+        for (Object modelEntry : MatrixRequest.list(request, "models")) {
+            String model = MatrixRequest.safeId(Json.object(modelEntry).get("id"), "model id");
+            for (Object scenarioEntry : MatrixRequest.list(request, "scenarios")) {
+                String scenario = MatrixRequest.safeId(Json.object(scenarioEntry).get("id"), "scenario id");
+                Path folder = speciesFolder(root, model, scenario);
+                if (!Files.isRegularFile(marker(folder, owner), LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Missing projection destination ownership record: " + folder);
+                for (Object productEntry : MatrixRequest.list(request, "products")) {
+                    Map<String,Object> product = Json.object(productEntry);
+                    String id = MatrixRequest.safeId(product.get("id"), "product id");
+                    MatrixRequest.Kind kind = MatrixRequest.Kind.valueOf(((String) product.get("kind")).toUpperCase(Locale.ROOT));
+                    String name = filename(model, scenario, id, MatrixRequest.Product.type(kind, profile));
+                    expected.add(FilesEx.resolveInside(folder, name));
+                }
+            }
+        }
+        return expected;
     }
 
     void append(long block, byte[] bytes) throws IOException { writer.append(block, bytes); }

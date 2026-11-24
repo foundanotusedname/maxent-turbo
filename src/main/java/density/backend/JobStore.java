@@ -133,17 +133,28 @@ final class JobStore {
     void verifyArtifacts(Map<String,Object> result,boolean checkDigest) throws IOException {
         Object list=result.get("artifacts");
         if(!(list instanceof List)) throw new IOException("Missing artifact inventory");
+        Set<Path> speciesProducts=null;
+        if("matrix-project".equals(result.get("kind"))) {
+            Map<String,Object> request=Json.object(request().get("request"));
+            if(MatrixRequest.speciesFirst(request)) speciesProducts=MatrixOutput.speciesArtifacts(directory,request);
+        }
         Set<Path> seen=new HashSet<Path>();
         for(Object item:(List<?>)list) {
             Map<String,Object> artifact=Json.object(item); Path file=path(artifact,"path");
-            if(!file.startsWith(directory) || file.equals(directory)) throw new IOException("Artifact outside job directory: "+file);
-            Path owned=FilesEx.resolveInside(directory,directory.relativize(file).toString().replace(File.separatorChar,'/'));
-            for(Path p=owned;!p.equals(directory);p=p.getParent()) if(Files.isSymbolicLink(p)) throw new IOException("Symlinked artifact: "+file);
+            if(speciesProducts!=null) {
+                if(!speciesProducts.remove(file)) throw new IOException("Unexpected species-first matrix artifact: "+file);
+                if(Files.isSymbolicLink(file)) throw new IOException("Symlinked artifact: "+file);
+            } else {
+                if(!file.startsWith(directory) || file.equals(directory)) throw new IOException("Artifact outside job directory: "+file);
+                Path owned=FilesEx.resolveInside(directory,directory.relativize(file).toString().replace(File.separatorChar,'/'));
+                for(Path p=owned;!p.equals(directory);p=p.getParent()) if(Files.isSymbolicLink(p)) throw new IOException("Symlinked artifact: "+file);
+            }
             Object bytes=artifact.get("bytes"),hash=artifact.get("sha256");
             if(!seen.add(file) || !(bytes instanceof Number) || !(hash instanceof String) || !((String)hash).matches("[0-9a-f]{64}") ||
                 !Files.isRegularFile(file) || !Json.stringify(bytes).equals(Json.stringify(Files.size(file))) || (checkDigest && !FilesEx.sha256(file).equals(hash)))
                 throw new IOException("Artifact checksum/length mismatch: "+file);
         }
+        if(speciesProducts!=null && !speciesProducts.isEmpty()) throw new IOException("Missing species-first matrix artifacts: "+speciesProducts);
     }
     static Map<String,Object> artifact(Path path) throws IOException {
         return map("path",path.toAbsolutePath().normalize().toString(),"bytes",Files.size(path),"sha256",FilesEx.sha256(path));

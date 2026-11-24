@@ -11,23 +11,26 @@ final class MatrixRequest {
     static final String PRIOR = "\u0000prior";
 
     final Map<String,Object> request;
-    final Path output, inputSeals;
+    final Path output, productDirectory, inputSeals;
     final List<Model> models = new ArrayList<Model>();
     final List<Scenario> scenarios = new ArrayList<Scenario>();
     final List<Product> products = new ArrayList<Product>();
+    final List<Path> speciesProductFolders = new ArrayList<Path>();
     final PipelineProductProfile profile;
     final String outputScale, verification;
     final int memoryMiB, parallelism, workerHeapMiB;
     final int summaryProduct;
-    final boolean clamp;
+    final boolean clamp, speciesFirst;
     final long modelBytes;
 
     MatrixRequest(Map<String,Object> raw, int heapMiB) throws IOException {
         request = JobStore.copy(raw);
-        keys(request, "schemaVersion", "outputDirectory", "scenarios", "models", "products",
+        keys(request, "schemaVersion", "outputDirectory", "outputLayout", "productDirectory", "scenarios", "models", "products",
                 "memoryBudgetMiB", "parallelism", "outputScale", "productProfile", "inputVerification", "sourceSealDirectory");
         if (!"1".equals(Json.stringify(request.get("schemaVersion")))) throw new IllegalArgumentException("Expected matrix schemaVersion 1");
         output = new JobStore(JobStore.path(request, "outputDirectory")).directory;
+        speciesFirst = speciesFirst(request);
+        productDirectory = productDirectory(request, output, speciesFirst);
         inputSeals = request.containsKey("sourceSealDirectory")
                 ? new JobStore(JobStore.path(request, "sourceSealDirectory")).directory : null;
         if (inputSeals != null && !Files.isDirectory(inputSeals))
@@ -80,6 +83,30 @@ final class MatrixRequest {
             scenarios.add(scenario);
         }
         JobStore.separate(output, inputs);
+        if (speciesFirst) {
+            inputs.addAll(JobStore.inputs("matrix-project", request));
+            for (Scenario scenario : scenarios) for (Model model : models) {
+                Path folder = MatrixOutput.speciesFolder(productDirectory, model.id, scenario.id);
+                JobStore.separate(folder, inputs);
+                if (!productDirectory.equals(output) && (folder.startsWith(output) || output.startsWith(folder)))
+                    throw new IllegalArgumentException("Projection destination overlaps the job directory: " + folder);
+                speciesProductFolders.add(folder);
+            }
+        }
+    }
+
+    static boolean speciesFirst(Map<String,Object> request) {
+        return "species-first".equals(choice(request.getOrDefault("outputLayout", "scenario-first"), "outputLayout",
+                "scenario-first", "species-first"));
+    }
+
+    static Path productDirectory(Map<String,Object> request, Path output, boolean speciesFirst) throws IOException {
+        if (!request.containsKey("productDirectory")) return output;
+        if (!speciesFirst) throw new IllegalArgumentException("productDirectory requires outputLayout species-first");
+        Path root = new JobStore(JobStore.path(request, "productDirectory")).directory;
+        if (!root.equals(output) && root.startsWith(output))
+            throw new IllegalArgumentException("productDirectory must be outside the job directory or equal to it: " + root);
+        return root;
     }
 
     static int budget(Map<String,Object> request) {
@@ -99,11 +126,16 @@ final class MatrixRequest {
         for (Scenario scenario : scenarios) items.add(scenario.description());
         for (Model model : models) modelItems.add(JobStore.map("id", model.id, "packageId", model.archive.packageId(),
                 "members", model.memberIds(), "variables", model.dependencies(), "effectiveOptions", model.options));
-        return JobStore.map("schemaVersion", 1, "outputDirectory", output.toString(), "outputScale", outputScale,
+        Map<String,Object> result = JobStore.map("schemaVersion", 1, "outputDirectory", output.toString(), "outputScale", outputScale,
                 "productProfile", profile == PipelineProductProfile.LEGACY ? "legacy-uint16" : "native-float32",
                 "memoryBudgetMiB", memoryMiB, "workerHeapMiB", workerHeapMiB, "parallelism", parallelism,
                 "modelBytes", modelBytes, "productCount", (long) models.size() * products.size() * scenarios.size(),
                 "scenarios", items, "models", modelItems, "inputVerification", verification);
+        if (speciesFirst) {
+            result.put("outputLayout", "species-first");
+            result.put("productDirectory", productDirectory.toString());
+        }
+        return result;
     }
 
     final class Scenario {
@@ -128,6 +160,8 @@ final class MatrixRequest {
             }
             int epsg = value.containsKey("epsg") ? JobService.integer(value.get("epsg"), "epsg", 1024, 32766) : 0;
             boolean projected = bool(value, "projectedCrs", false);
+            if (request.speciesFirst && value.containsKey("legacyPath"))
+                throw new IllegalArgumentException("legacyPath requires the scenario-first output layout");
             folder = value.containsKey("legacyPath") ? folder(value.get("legacyPath")) : "scenarios/" + id;
             if (required.isEmpty()) throw new IllegalArgumentException("Model requires at least one environmental variable");
             for (String name : required) add(name, JobStore.path(named, name), epsg, projected);
@@ -339,6 +373,10 @@ final class MatrixRequest {
         }
 
         GeoTiffWriter.SampleType type(PipelineProductProfile profile) {
+            return type(kind, profile);
+        }
+
+        static GeoTiffWriter.SampleType type(Kind kind, PipelineProductProfile profile) {
             if (profile == PipelineProductProfile.LEGACY) return GeoTiffWriter.SampleType.UINT16;
             return kind == Kind.BINARY ? GeoTiffWriter.SampleType.UINT8 : GeoTiffWriter.SampleType.FLOAT32;
         }

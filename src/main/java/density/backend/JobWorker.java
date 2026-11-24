@@ -10,6 +10,7 @@ public final class JobWorker {
     public static void main(String[] args) {
         int exit=1;
         try {
+            args = JvmArguments.decode(args);
             boolean streaming = args.length == 3 && "--progress-events".equals(args[2]);
             if(args.length!=2 && !streaming) throw new IllegalArgumentException("Worker requires directory and generation");
             PrintStream output = System.out;

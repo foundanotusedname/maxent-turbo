@@ -25,6 +25,7 @@ package density;
 
 // this class has static stuff used by a variety of classes
 
+import density.backend.TrainingProgress;
 import java.io.*;
 import javax.swing.*;
 import java.util.*;
@@ -188,6 +189,7 @@ public class Utils {
 	echoln(s);
 	progressMsg = s;
 	lastProgress = -1.0;
+	TrainingProgress.stage(s);
 	reportProgress(0.0);
 	lastProgress = -1.0;
     }
@@ -198,6 +200,7 @@ public class Utils {
     static void reportProgress(double x, String suffix) { reportProgress(progressMsg+suffix, x); }
     static void reportProgress(double x) { reportProgress(progressMsg, x); }
     static void reportProgress(String s, double x) {
+	TrainingProgress.progress(s, x);
 	if (progressMonitor!=null && (x-lastProgress) >= .005) {
 	    progressMonitor.setProgress((int) x);
 	    progressMonitor.setNote(s);

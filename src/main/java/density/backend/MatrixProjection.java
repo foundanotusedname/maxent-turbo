@@ -22,7 +22,9 @@ public final class MatrixProjection {
 
     /** Validate and describe a matrix without creating any outputs. */
     public static Map<String,Object> plan(Map<String,Object> request) throws IOException {
-        return new MatrixRequest(request, JobService.currentHeapMiB()).description();
+        MatrixRequest config = new MatrixRequest(request, JobService.currentHeapMiB());
+        if (config.speciesFirst) MatrixOutput.validateSpeciesFolders(config, fingerprint(config.request));
+        return config.description();
     }
 
     /** Run in the caller's process. The CLI instead uses the existing isolated job worker. */
@@ -66,6 +68,7 @@ public final class MatrixProjection {
             Path work = FilesEx.resolveInside(config.output, ".matrix/state.json").getParent();
             String owner = fingerprint(config.request);
             claim(config.output, work, owner);
+            MatrixOutput.claimSpeciesFolders(config, owner);
             Path sealsPath = FilesEx.resolveInside(work, "sources");
             Files.createDirectories(sealsPath);
             MatrixProgress progress = events == null ? null : new MatrixProgress(config, events);
@@ -125,7 +128,7 @@ public final class MatrixProjection {
             Path summary = FilesEx.resolveInside(config.output, "matrix.json");
             FilesEx.writeJson(summary, JobStore.map("schemaVersion", 1, "requestId", owner,
                     "binary_products", binaryProducts));
-            return JobStore.map("schemaVersion", 1, "status", "completed", "outputDirectory", config.output.toString(),
+            Map<String,Object> result = JobStore.map("schemaVersion", 1, "status", "completed", "outputDirectory", config.output.toString(),
                     "requestId", owner, "computedBlocks", written, "reusedBlocks", reused, "scenarios", scenarios,
                     "summaryPath", summary.toString(), "binary_products", binaryProducts,
                     "artifacts", artifacts, "predictionCalls", kernelCalls, "continuousRereadBytes", 0,
@@ -134,6 +137,11 @@ public final class MatrixProjection {
                     "peakPlannedBytes", peakPlan(config), "processCpuMillis", ms(Math.max(0, cpuTime() - cpuStarted)),
                     "timings", JobStore.map("prepareMillis", ms(prepareNanos), "computeAndWriteMillis", ms(computeNanos),
                             "artifactVerificationMillis", ms(verifyNanos), "totalMillis", ms(System.nanoTime() - started)));
+            if (config.speciesFirst) {
+                result.put("outputLayout", "species-first");
+                result.put("productDirectory", config.productDirectory.toString());
+            }
+            return result;
         }
     }
 
@@ -269,7 +277,7 @@ public final class MatrixProjection {
         return bytes;
     }
 
-    private static FileLock acquire(FileChannel channel) throws IOException {
+    static FileLock acquire(FileChannel channel) throws IOException {
         FileLock lock;
         try { lock = channel.tryLock(); }
         catch (OverlappingFileLockException busy) { lock = null; }
@@ -317,7 +325,7 @@ public final class MatrixProjection {
 
     private static long ms(long nanos) { return nanos / 1000000; }
 
-    private static String fingerprint(Object value) {
+    static String fingerprint(Object value) {
         return FilesEx.sha256((ENGINE_VERSION + "\n" + Json.stringify(value)).getBytes(StandardCharsets.UTF_8));
     }
 }

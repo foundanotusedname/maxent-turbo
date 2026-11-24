@@ -79,7 +79,38 @@ public final class MatrixReleaseCliTest {
             require(Files.exists(directOutput.resolve("matrix.json")) == "task_complete".equals(name), "Java events are emitted while computing");
         });
         require("task_start".equals(direct.get(0)) && "task_complete".equals(direct.get(direct.size()-1)), "Java API event endpoints");
+        verifySpeciesFirst(root, request, weights);
         System.out.println("MatrixReleaseCliTest: NDJSON events, replay, failures, preflight dependency and grid diagnostics, memory and capacity");
+    }
+
+    private static void verifySpeciesFirst(Path root, Map<String,Object> template, Path weights) throws Exception {
+        Path products = root.resolve("desktop-outputs");
+        Path model = products.resolve("species/model");
+        Files.createDirectories(model.getParent());
+        ModelBundle.importModel(weights, model, JobStore.map("outputformat", "raw"), JobStore.map());
+        Path job = products.resolve(".maxent-jobs/one/projection");
+        Map<String,Object> request = JobStore.copy(template);
+        request.put("outputLayout", "species-first");
+        request.put("productDirectory", products.toString());
+        request.put("outputDirectory", job.toString());
+        request.put("models", Arrays.asList(JobStore.map("id", "species", "package", model.toString())));
+        Path input = root.resolve("species-first.json");
+        FilesEx.writeJson(input, request);
+        invoke(root, 0, "preflight", input.toString());
+        require(!Files.exists(job), "species-first preflight must not create the private job");
+        verifyEvents(invoke(root, 0, "matrix-project", input.toString(), "--progress-events"), "matrix-project");
+        Path image = products.resolve("species/projections/present/species_present_binary_035_uint8.tif");
+        require(Files.isRegularFile(image) && Files.isRegularFile(job.resolve("matrix.json")),
+                "species-first products and private job summary must be published");
+        String hash = FilesEx.sha256(image);
+        Map<String,Object> artifacts = Json.object(invoke(root, 0, "artifacts", job.toString()).get(0).get("result"));
+        require(((List<?>) artifacts.get("artifacts")).size() == 2, "the job must verify all external raster products");
+        verifyEvents(invoke(root, 0, "resume", job.toString(), "--progress-events"), "resume");
+        require(hash.equals(FilesEx.sha256(image)), "species-first resume must preserve the same raster");
+        request.put("outputDirectory", products.resolve(".maxent-jobs/two/projection").toString());
+        FilesEx.writeJson(input, request);
+        invoke(root, 2, "preflight", input.toString());
+        require(hash.equals(FilesEx.sha256(image)), "another job must not take over a product folder");
     }
 
     private static void verifyEvents(List<Map<String,Object>> events, String command) {
