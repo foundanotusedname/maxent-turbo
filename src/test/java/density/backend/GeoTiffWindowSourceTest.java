@@ -1,7 +1,9 @@
 package density.backend;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.file.*;
 
 /** A mask with different strip geometry must retain the same data block across windows. */
@@ -29,6 +31,22 @@ public final class GeoTiffWindowSourceTest {
         }
         raster.finish();
         maskWriter.finish();
+
+        checkMaskedWindows(file);
+        setShortTag(file, 284, 1, 2);
+        setShortTag(mask, 284, 1, 2);
+        checkMaskedWindows(file);
+
+        setShortTag(file, 277, 1, 2);
+        try (GeoTiffWindowSource ignored = new GeoTiffWindowSource(file)) {
+            throw new AssertionError("Accepted a TIFF declaring multiple samples per pixel");
+        } catch (IOException expected) {
+            if (!expected.getMessage().contains("single-band")) throw expected;
+        }
+        System.out.println("GeoTiffWindowSourceTest: chunky and planar-separate single-band TIFF windows matched");
+    }
+
+    private static void checkMaskedWindows(Path file) throws IOException {
         long budget;
         try (GeoTiffWindowSource source = new GeoTiffWindowSource(file)) {
             budget = source.minimumReadBytes() + source.nativeBandBytes(0, 31);
@@ -46,6 +64,21 @@ public final class GeoTiffWindowSourceTest {
             }
             if (source.decodedBlocks() != source.nativeBlocks()) throw new AssertionError("Re-read a data or mask block");
         }
-        System.out.println("GeoTiffWindowSourceTest: separate tiled data and strip mask decoded once");
+    }
+
+    private static void setShortTag(Path path, int tag, int previous, int value) throws IOException {
+        try (FileChannel file = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            TiffDirectory directory = TiffDirectory.read(file);
+            TiffDirectory.Field field = directory.require(tag);
+            if (field.type != TiffDirectory.SHORT || field.count != 1 || field.unsigned(0) != previous)
+                throw new AssertionError("Unexpected initial value or type for TIFF tag " + tag);
+            ByteBuffer replacement = ByteBuffer.allocate(2).order(directory.order);
+            replacement.putShort((short) value);
+            replacement.flip();
+            file.position(field.position);
+            while (replacement.hasRemaining()) file.write(replacement);
+            if (TiffDirectory.read(file).scalar(tag) != value)
+                throw new AssertionError("Could not update TIFF tag " + tag);
+        }
     }
 }

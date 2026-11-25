@@ -49,12 +49,12 @@ final class DesktopOutput {
         JPanel panel = section(text("Outputs and binary maps", "输出与二值图 (Outputs & Binary Maps)"));
         add(panel, labeled(text("Output folder", "输出目录 (Output Folder)"), directory, null));
         add(panel, labeled(text("Output scale", "输出尺度 (Output Scale)"), scale,
-                text("Cloglog: inverse complementary log-log transformation, ranging from 0 to 1.\n"
+                text("Cloglog: inverse complementary log-log transformation, ranging from 0 to 1. Interpretation as probability of presence depends on assumptions about the data and sampling effort.\n"
                 + "Logistic: transformation using the default prevalence, ranging from 0 to 1.\n"
                 + "Cumulative: cumulative model probability mass at or below the cell's score, ranging from 0 to 100.\n"
                 + "Raw: original model values normalized over the training background.\n"
                 + "Binary thresholds must use the selected output scale.",
-                "• Cloglog (互补对数－对数逆变换)：取值 0 到 1，现代 SDM 最推荐的连续适生概率尺度。\n"
+                "• Cloglog（互补对数－对数逆变换）：取值 0 到 1。能否解释为出现概率取决于数据与采样努力所满足的假设。\n"
                 + "• Logistic (逻辑斯蒂变换)：使用默认出现概率 (Prevalence) 进行变换，取值 0 到 1。\n"
                 + "• Cumulative (累积概率质量)：累加预测分数不高于该像元的模型质量，取值 0 到 100。\n"
                 + "• Raw (原始相对指数)：以训练背景点归一化后的原始指数值。\n"
@@ -63,8 +63,8 @@ final class DesktopOutput {
                 text("Valid cells that meet or exceed the threshold are classified as suitable (1). Rule thresholds come from the model archive and must match the model members and output scale.",
                     "预测值达到或超过阈值的有效像元划为适生 (1)，否则为不适生 (0)。阈值规则来自模型训练评价表，自动匹配对应输出尺度。")));
         add(panel, help(rules.get("p10"), "p10",
-                text("10th percentile training presence: Omits the 10% of training presence points with lowest predicted values.",
-                    "第 10 百分位训练样点阈值 (10th Percentile Training Presence / P10)：允许 10% 样点误差的常用保守阈值。")));
+                text("10th percentile training presence: Uses the 10th percentile of predictions at training presence points as the threshold.",
+                    "训练出现点预测值的第 10 百分位（10th Percentile Training Presence / P10）作为二值化阈值。")));
         add(panel, help(rules.get("maxss"), "maxss",
                 text("Maximum training sensitivity plus specificity: Maximizes the sum of sensitivity and specificity.",
                     "最大训练灵敏度与特异度之和阈值 (Maximum Training Sensitivity plus Specificity / MaxSS)：学术论文中最常用的综合客观阈值。")));
@@ -81,16 +81,23 @@ final class DesktopOutput {
                 text("Uses a nonnegative value on the selected output scale as the threshold.",
                     "在所选输出尺度上指定自定义非负浮点数值 (Custom Threshold) 进行二值化。")), value));
         if (!training) {
+            availability.setMinimumSize(new java.awt.Dimension(120, availability.getPreferredSize().height));
             add(panel, availability);
             add(panel, clearUnavailable);
         }
         add(panel, help(new JLabel(text("Output directory structure preview", "产物目录结构预览")), text("Directory layout", "产物层级"),
                 text("Previews the subfolder layout generated inside your selected output folder.", "预览所选输出目录内生成的子文件夹层级结构。")));
-        if (training) add(panel, new JLabel(text("<html>• <b>Model archive</b>: outputs/&lt;species&gt;/model/</html>",
+        if (training) add(panel, shrinkableLabel(text("<html>• <b>Model archive</b>: outputs/&lt;species&gt;/model/</html>",
                 "<html>• <b>模型归档</b>：outputs/&lt;species&gt;/model/</html>")));
-        add(panel, new JLabel(text("<html>• <b>Projections</b>: outputs/&lt;species&gt;/projections/&lt;scenario&gt;/</html>",
+        add(panel, shrinkableLabel(text("<html>• <b>Projections</b>: outputs/&lt;species&gt;/projections/&lt;scenario&gt;/</html>",
                 "<html>• <b>情景预测</b>：outputs/&lt;species&gt;/projections/&lt;scenario&gt;/</html>")));
         return panel;
+    }
+
+    private static JLabel shrinkableLabel(String html) {
+        JLabel label = new JLabel(html);
+        label.setMinimumSize(new java.awt.Dimension(120, label.getPreferredSize().height));
+        return label;
     }
 
     void onScaleChange(Runnable update) {

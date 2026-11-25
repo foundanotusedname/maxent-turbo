@@ -29,6 +29,8 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.JViewport;
+import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -69,6 +71,10 @@ final class DesktopForms {
         result.setBorder(BorderFactory.createEmptyBorder());
         result.getVerticalScrollBar().setUnitIncrement(16);
         return result;
+    }
+
+    static JPanel scrollable(int minTrackWidth) {
+        return new ViewportPanel(minTrackWidth);
     }
 
     static JComponent labeled(String term, JComponent control, String explanation) {
@@ -197,11 +203,13 @@ final class DesktopForms {
             this.filterLabel = filterLabel;
             this.extensions = extensions;
             input.getAccessibleContext().setAccessibleName(title);
+            input.setMinimumSize(new Dimension(60, input.getPreferredSize().height));
             JButton browse = new JButton(text("Browse...", "浏览…"));
             browse.getAccessibleContext().setAccessibleName(text("Browse for " + title, "浏览" + title));
             browse.addActionListener(e -> choose());
             add(input, BorderLayout.CENTER);
             add(browse, BorderLayout.LINE_END);
+            setMinimumSize(new Dimension(66 + browse.getPreferredSize().width, getPreferredSize().height));
             setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
         }
 
@@ -247,5 +255,34 @@ final class DesktopForms {
             chooser.setFileFilter(new FileNameExtensionFilter(filterLabel, extensions));
         }
         return chooser;
+    }
+
+    private static final class ViewportPanel extends JPanel implements Scrollable {
+        private final int minTrackWidth;
+
+        ViewportPanel(int minTrackWidth) {
+            super(new BorderLayout());
+            this.minTrackWidth = minTrackWidth;
+        }
+
+        @Override public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 64;
+        }
+
+        @Override public boolean getScrollableTracksViewportWidth() {
+            return getParent() instanceof JViewport && getParent().getWidth() >= minTrackWidth;
+        }
+
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
     }
 }

@@ -6,9 +6,15 @@ import java.awt.Component;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.MouseInfo;
+import java.awt.PointerInfo;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
@@ -59,6 +65,7 @@ public final class DesktopFrame extends JFrame {
     private final CardLayout actionLayout = new CardLayout();
     private final JPanel actions = new JPanel(actionLayout);
     private final DesktopSettings settings = new DesktopSettings();
+    private final DesktopSettings.ProjectionResources inferenceResources = new DesktopSettings.ProjectionResources();
     private final DesktopOutput trainOutput = new DesktopOutput(true);
     private final DesktopOutput inferOutput = new DesktopOutput(false);
     private final DesktopForms.PathField samples = new DesktopForms.PathField(text("Sample CSV", "样点 CSV"), JFileChooser.FILES_ONLY,
@@ -97,12 +104,10 @@ public final class DesktopFrame extends JFrame {
     private boolean closeWhenDone;
 
     public DesktopFrame(DesktopJobs jobs) {
-        super(DesktopMain.title());
+        super(DesktopMain.title(), startupDisplay());
         this.jobs = jobs;
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        setMinimumSize(new Dimension(860, 580));
-        setSize(1180, 820);
-        setLocationByPlatform(true);
+        fitToDisplay();
         getContentPane().add(header(), BorderLayout.NORTH);
         workspaces.add(training(), "train");
         workspaces.add(inference(), "infer");
@@ -122,6 +127,27 @@ public final class DesktopFrame extends JFrame {
                 }
             }
         });
+    }
+
+    private static GraphicsConfiguration startupDisplay() {
+        PointerInfo pointer = MouseInfo.getPointerInfo();
+        return pointer == null ? GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getDefaultScreenDevice().getDefaultConfiguration() : pointer.getDevice().getDefaultConfiguration();
+    }
+
+    private void fitToDisplay() {
+        GraphicsConfiguration display = getGraphicsConfiguration();
+        Rectangle screen = display.getBounds();
+        Insets reserved = Toolkit.getDefaultToolkit().getScreenInsets(display);
+        int width = Math.max(1, screen.width - reserved.left - reserved.right);
+        int height = Math.max(1, screen.height - reserved.top - reserved.bottom);
+        setMinimumSize(new Dimension(Math.min(860, width), Math.min(580, height)));
+
+        int windowWidth = Math.min(1180, width);
+        int windowHeight = Math.min(820, height);
+        int x = screen.x + reserved.left + (width - windowWidth) / 2;
+        int y = screen.y + reserved.top + (height - windowHeight) / 2;
+        setBounds(x, y, windowWidth, windowHeight);
     }
 
     private JComponent header() {
@@ -211,13 +237,18 @@ public final class DesktopFrame extends JFrame {
                 help(inferClampRaster, text("Clamping difference raster", "导出钳制差值栅格 (Clamping Difference Raster)"),
                         text("Exports a separate GeoTIFF showing the effect of clamping on each pixel's predicted value.",
                                 "导出单独的 GeoTIFF 栅格，表示钳制对每个像元预测值的影响。"))));
+        JPanel resources = section(text("Compute resources", "计算资源"));
+        inferenceResources.addControls(resources);
         JPanel page = stack();
         DesktopForms.add(page, wideColumns(new double[]{1, 1}, inventory, scenarios));
+        DesktopForms.add(page, wideColumns(new double[]{1}, resources));
         JPanel output = inferOutput.view();
         output.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createEmptyBorder(0, 12, 12, 12), output.getBorder()));
         DesktopForms.add(page, output);
-        return scroll(page);
+        JPanel outer = DesktopForms.scrollable(720);
+        outer.add(page, BorderLayout.PAGE_START);
+        return scroll(outer);
     }
 
     private JComponent footer() {
@@ -282,6 +313,7 @@ public final class DesktopFrame extends JFrame {
                 "clampingProduct", inferClampRaster.isSelected(),
                 "predictionOptions", DesktopJobs.map("extrapolate", inferExtrapolate.isSelected(),
                         "doclamp", inferClamp.isSelected(), "fadebyclamping", inferFade.isSelected()));
+        config.putAll(inferenceResources.values());
         if (inferenceStatic.value() != null) config.put("staticDirectory", inferenceStatic.value());
         inferOutput.populate(config);
         return config;
@@ -408,9 +440,7 @@ public final class DesktopFrame extends JFrame {
             appendMiB(report, result, "usableSpaceBytes", text("Available space on output drive", "输出磁盘可用空间"));
             appendMiB(report, result, "peakPlannedBytes", text("Estimated peak working memory", "预计工作内存峰值"));
             for (Object issue : DesktopJobs.items(result.get("diagnostics"))) {
-                Map<String,Object> diagnostic = DesktopJobs.object(issue);
-                report.append("\n").append(diagnostic.get("message"));
-                if (diagnostic.get("suggestion") != null) report.append("\n").append(diagnostic.get("suggestion"));
+                report.append("\n").append(DesktopJobs.formatDiagnostic(DesktopJobs.object(issue)));
             }
             appendLog(report.toString());
             stopProgress();
@@ -541,7 +571,7 @@ public final class DesktopFrame extends JFrame {
             constraints.weightx = widths[i];
             panel.add(columns[i], constraints);
         }
-        JPanel outer = new JPanel(new BorderLayout());
+        JPanel outer = DesktopForms.scrollable(760);
         outer.add(panel, BorderLayout.PAGE_START);
         return outer;
     }

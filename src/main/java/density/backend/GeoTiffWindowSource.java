@@ -461,8 +461,12 @@ public final class GeoTiffWindowSource implements RasterWindowSource {
             this.order = directory.order;
             if (width <= 0 || height <= 0 || width > UINT32_MAX || height > UINT32_MAX)
                 throw new IOException("Unsupported TIFF image dimensions");
-            if (directory.scalar(277, 1) != 1 || directory.scalar(284, 1) != 1 || directory.scalar(274, 1) != 1)
-                throw new IOException("Only single-band TIFF with Orientation=1 and chunky samples is supported");
+            if (directory.scalar(277, 1) != 1 || directory.scalar(274, 1) != 1)
+                throw new IOException("Only single-band TIFF with Orientation=1 is supported");
+            // Both planar configurations have the same block layout with one sample per pixel.
+            long planarConfiguration = directory.scalar(284, 1);
+            if (planarConfiguration != 1 && planarConfiguration != 2)
+                throw new IOException("Unsupported TIFF PlanarConfiguration " + planarConfiguration);
             this.bits = Math.toIntExact(directory.scalar(258, 1));
             this.format = Math.toIntExact(directory.scalar(339, 1));
             this.predictor = Math.toIntExact(directory.scalar(317, 1));

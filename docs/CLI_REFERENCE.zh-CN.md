@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | `help` | 无 | 列出命令和退出码。 |
 | `train-archive` | 训练请求 JSON | 用样点 CSV 和既有 MaxEnt 支持的环境栅格目录或背景 SWD CSV 训练，生成带阈值和诊断报告的模型包。 |
-| `model-import` | 导入请求 JSON | 将已有训练目录打包。传入 `sourceDirectory`、`speciesId`、`outputDirectory`。单份模型也可通过 `lambdas` 与 `outputDirectory` 导入。 |
+| `model-import` | 导入请求 JSON | 输入 `sourceDirectory`、`speciesId`、`outputDirectory`，打包已有训练目录。若设置 `includeDiagnostics: false`，只导入投影所需的权重、遗漏率表和阈值来源。单份模型也可通过 `lambdas` 与 `outputDirectory` 导入。 |
 | `model-inspect` | 模型包目录 | 查看成员 ID、依赖变量、已归档阈值和诊断文件。 |
 | `model-verify` | 模型包目录 | 校验归档清单和文件。 |
 | `preflight` | 矩阵请求 JSON | 核对输入、模型和输出配置，返回诊断及资源估计。 |

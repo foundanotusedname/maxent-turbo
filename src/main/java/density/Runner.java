@@ -255,11 +255,6 @@ public class Runner {
 	    popupError("Subsampled replicates require nonzero random test percentage", null);
 	    return;
 	}
-	if (!cv() && replicates()>1 && !params.getboolean("randomseed") && !is("manualReplicates")) {
-	    Utils.warn2("Setting randomseed to true so that replicates are not identical", "settingrandomseedtrue");
-	    params.setValue("randomseed", true);
-	}
-
 	if (outDir()==null || outDir().trim().equals("")) {
 	    popupError("An output directory is needed", null);
 	    return;

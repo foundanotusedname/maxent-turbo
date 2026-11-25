@@ -35,10 +35,49 @@ public final class MatrixThresholdTest {
         Path csv = archive.resolve("diagnostics/maxentResults.csv");
         archiveRules(csv);
         requestAliases(root, archive, raster);
+        verifyProjectionOnlyImport(root, archive, raster);
         multiThreshold(root, archive, raster);
         Path withoutAverage = archive(root, "without-average", HEADER + FOLDS);
         rejected(request(root.resolve("invalid-mean"), withoutAverage, raster, binary("binary", "p10")), AVERAGE);
         System.out.println("MatrixThresholdTest: alias and row alignment, multi-threshold TIFFs and suitable-cell counts");
+    }
+
+    private static void verifyProjectionOnlyImport(Path root, Path archive, Path raster) throws Exception {
+        Path training = root.resolve("training-complete");
+        Path lightweight = training.resolve("projection-jobs/archive-lightweight");
+        require(Files.isRegularFile(archive.resolve("diagnostics/lynx.html")), "standard import preserves the original report");
+        ModelArchive.importArchive(map("speciesId", "lynx", "sourceDirectory", training.toString(),
+                "outputDirectory", lightweight.toString(), "includeDiagnostics", false));
+        require(!Files.exists(lightweight.resolve("diagnostics/lynx.html")), "projection import skips the original report");
+        require(FilesEx.sha256(archive.resolve("diagnostics/maxentResults.csv"))
+                .equals(FilesEx.sha256(lightweight.resolve("diagnostics/maxentResults.csv"))), "preserves the exact threshold source");
+        require("verified".equals(ModelArchive.verify(lightweight).get("status")), "projection archive remains verifiable");
+        require(Json.stringify(ModelArchive.open(archive).manifest().get("thresholds"))
+                .equals(Json.stringify(ModelArchive.open(lightweight).manifest().get("thresholds"))), "preserves all thresholds");
+        rejectOverlappingImport(training, training.resolve("full-archive"), true);
+        rejectOverlappingImport(training, training, false);
+        rejectOverlappingImport(training, root, false);
+        Path reference = root.resolve("projection-full"), compact = root.resolve("projection-lightweight");
+        for (int i = 0; i < 2; i++) {
+            MatrixProjection.run(request(i == 0 ? reference : compact, i == 0 ? archive : lightweight,
+                    raster, binary("p10", "p10"), map("id", "mean", "kind", "continuous")));
+        }
+        for (String filename : Arrays.asList("lynx_future_p10_uint8.tif", "lynx_future_mean_float32.tif")) {
+            String relative = "scenarios/future/species/lynx/" + filename;
+            require(FilesEx.sha256(reference.resolve(relative)).equals(FilesEx.sha256(compact.resolve(relative))),
+                    "projection import preserves the output bytes for " + filename);
+        }
+    }
+
+    private static void rejectOverlappingImport(Path training, Path output, boolean includeDiagnostics) throws Exception {
+        try {
+            ModelArchive.importArchive(map("speciesId", "lynx", "sourceDirectory", training.toString(),
+                    "outputDirectory", output.toString(), "includeDiagnostics", includeDiagnostics));
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("must be separate"), "overlapping archive path is rejected");
+            return;
+        }
+        throw new AssertionError("Overlapping archive path was accepted: " + output);
     }
 
     private static void archiveRules(Path csv) throws Exception {
@@ -157,6 +196,7 @@ public final class MatrixThresholdTest {
                     .getBytes(StandardCharsets.UTF_8));
         }
         Files.write(training.resolve("maxentResults.csv"), results.getBytes(StandardCharsets.UTF_8));
+        Files.write(training.resolve("lynx.html"), "<html><body>MaxEnt report</body></html>".getBytes(StandardCharsets.UTF_8));
         Path archive = root.resolve("archive-" + label);
         ModelArchive.importArchive(map("speciesId", "lynx", "sourceDirectory", training.toString(), "outputDirectory", archive.toString()));
         return archive;

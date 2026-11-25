@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the portable Chinese and English Windows MaxEnt Matrix editions."""
+"""Build the portable Chinese and English Windows MaxEnt Turbo editions."""
 
 import argparse
 import hashlib
@@ -16,7 +16,7 @@ from build import ROOT, compile_sources, java_tool
 from package_matrix_release import build_jar, release_files
 
 
-VERSION = "2.0.1"
+VERSION = "2.0.3"
 RELEASES = {language: f"maxent-turbo-desktop-v{VERSION}-windows-x64-{language}"
             for language in ("zh-CN", "en")}
 FLATLAF_NAME = "flatlaf-3.4.1.jar"
@@ -139,13 +139,12 @@ def write_package(staging, backend, frontend, flatlaf, runtime, language):
     return app, package
 
 
-def publish(app, package):
-    dist = ROOT / "dist"
+def publish(app, package, dist):
     target = dist / app.name
     target_zip = dist / package.name
     previous = dist / (".previous-desktop-" + uuid4().hex)
     if dist.resolve() != dist or target.resolve() != target or target_zip.resolve() != target_zip:
-        raise ValueError("Desktop release destination must be inside the workspace")
+        raise ValueError("Desktop release destination must be a direct path inside the output directory")
     if target.exists():
         manifest = target / MANIFEST
         if not manifest.is_file():
@@ -178,6 +177,8 @@ def main():
     parser.add_argument("--backend-jar", type=Path, help="Use a previously built matrix engine")
     parser.add_argument("--edition", choices=["all", *RELEASES], default="all",
                         help="Build both language editions or only the selected edition")
+    parser.add_argument("--output-directory", type=Path, default=ROOT / "dist",
+                        help="Directory for release staging, unpacked editions, and ZIPs (default: workspace dist)")
     parser.add_argument("--javac")
     parser.add_argument("--java")
     args = parser.parse_args()
@@ -188,11 +189,11 @@ def main():
             raise ValueError("FlatLaf 3.4.1 JAR failed SHA-256 verification")
         if sha256(runtime) != args.runtime_sha256.lower():
             raise ValueError("JRE ZIP failed SHA-256 verification")
-        backend = args.backend_jar.resolve(strict=True) if args.backend_jar else build_jar(args.javac, args.java)
-        dist = ROOT / "dist"
+        dist = Path(os.path.abspath(args.output_directory.expanduser()))
         if dist.resolve() != dist:
-            raise ValueError("Release directory must be inside the workspace")
-        dist.mkdir(exist_ok=True)
+            raise ValueError("Output directory must be a direct path without symlinks")
+        backend = args.backend_jar.resolve(strict=True) if args.backend_jar else build_jar(args.javac, args.java)
+        dist.mkdir(parents=True, exist_ok=True)
         temporary = dist / (".desktop-" + uuid4().hex)
         temporary.mkdir()
         try:
@@ -203,7 +204,7 @@ def main():
                 frontend = frontend_jar(classes, temporary, language)
                 staged.append(write_package(temporary, backend, frontend, flatlaf, runtime, language))
             for app, package in staged:
-                target, archive = publish(app, package)
+                target, archive = publish(app, package, dist)
                 print("Desktop release directory:", target)
                 print("Desktop release ZIP:", archive)
                 print("Desktop release SHA-256:", sha256(archive))

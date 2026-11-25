@@ -339,6 +339,7 @@ public final class DesktopJobs {
                 if ("legacy".equals(source.get("sourceKind"))) {
                     request.put("sourceDirectory", path(source, "path").toString());
                     request.put("speciesId", source.get("label"));
+                    request.put("includeDiagnostics", false);
                 } else {
                     request.put("lambdas", path(source, "path").toString());
                 }
@@ -447,8 +448,7 @@ public final class DesktopJobs {
         if (!Boolean.TRUE.equals(report.get("ok"))) {
             StringBuilder message = new StringBuilder(text("Projection preflight failed", "投影预检失败"));
             for (Object value : items(report.get("diagnostics"))) {
-                Map<String,Object> item = Json.object(value);
-                message.append("\n").append(item.get("message"));
+                message.append("\n").append(formatDiagnostic(Json.object(value)));
             }
             throw new IOException(message.toString());
         }
@@ -567,6 +567,44 @@ public final class DesktopJobs {
         Map<String,Object> result = new LinkedHashMap<>();
         for (int i = 0; i < pairs.length; i += 2) result.put((String) pairs[i], pairs[i + 1]);
         return result;
+    }
+
+    static String formatDiagnostic(Map<String,Object> diagnostic) {
+        String code = String.valueOf(diagnostic.get("code"));
+        Object scenario = diagnostic.get("scenario");
+        Object layer = diagnostic.get("layer");
+        String rawMessage = diagnostic.get("message") == null ? "" : String.valueOf(diagnostic.get("message"));
+        switch (code) {
+            case "MISSING_VARIABLE":
+                return String.format(Locale.ROOT, text(
+                        "Scenario '%1$s' is missing required variable '%2$s'.\nPlace a matching GeoTIFF or MXE raster named '%2$s' in that scenario folder or in the Static layer folder.",
+                        "情景「%1$s」缺少必需变量「%2$s」。\n请在该情景目录或「静态层目录」中放入同名的 GeoTIFF 或 MXE 栅格。"), scenario, layer);
+            case "GRID_MISMATCH":
+                return String.format(Locale.ROOT, text(
+                        "Scenario '%1$s' layer '%2$s' does not align with reference layer '%3$s' (%4$s).\nReproject, resample, and snap '%2$s' to the exact CRS, resolution, dimensions, and bounds of '%3$s'.",
+                        "情景「%1$s」中的图层「%2$s」与参考图层「%3$s」空间网格不一致（%4$s）。\n请将「%2$s」重投影、重采样并对齐到与「%3$s」完全一致的坐标系、分辨率、行列数与范围。"),
+                        scenario, layer, diagnostic.get("referenceLayer"), diagnostic.get("differences"));
+            case "LAYER_UNREADABLE":
+                return String.format(Locale.ROOT, text(
+                        "Scenario '%1$s' layer '%2$s' could not be read: %3$s\nVerify that the file is a valid single-band GeoTIFF or MXE and specify CRS via 'Set CRS' if missing.",
+                        "情景「%1$s」中的图层「%2$s」无法读取：%3$s\n请确认该文件是有效的单波段 GeoTIFF 或 MXE 栅格；若 MXE 缺少坐标参考系，可通过「设置 CRS」补充。"),
+                        scenario, layer, rawMessage);
+            case "MEMORY_BUDGET":
+                return text(
+                        rawMessage + "\nIncrease 'Projection memory budget (MiB)' or reduce 'Projection parallelism' under Compute resources.",
+                        "投影内存预算不足：" + rawMessage + "\n请在「计算资源」中调高「投影内存预算（MiB）」或降低「投影并行度」。");
+            case "INSUFFICIENT_SPACE":
+                return text(
+                        rawMessage + "\nChoose an output folder on a drive with more free space, or reduce selected models, scenarios, or binary thresholds.",
+                        "磁盘可用空间不足：" + rawMessage + "\n请选择剩余空间更充足的输出目录，或减少所选物种、情景或二值图数量。");
+            case "OUTPUT_UNAVAILABLE":
+                return text(
+                        rawMessage + "\nChoose a writable output folder outside the scenario and static layer folders.",
+                        "输出目录不可用：" + rawMessage + "\n请选择可写的输出目录，并确保不与预测情景或静态层目录重叠。");
+            default:
+                Object suggestion = diagnostic.get("suggestion");
+                return suggestion == null ? rawMessage : rawMessage + "\n" + suggestion;
+        }
     }
 
     private interface Work {

@@ -55,10 +55,7 @@ final class DesktopSettings {
     private final JCheckBox clampRaster = new JCheckBox(text("Export clamping difference raster", "导出钳制差值栅格"));
     private final NumberField workerHeap = integer(text("Training JVM heap (MiB)", "训练 JVM 堆（MiB）"),
         String.valueOf(defaultWorkerHeapMiB()), 32, 65536);
-    private final NumberField parallelism = integer(text("Projection parallelism", "投影并行度"),
-        String.valueOf(defaultParallelism()), 1, 128);
-    private final NumberField projectionBudget = integer(text("Projection memory budget (MiB)", "投影内存预算（MiB）"),
-        String.valueOf(defaultProjectionBudgetMiB()), 32, 65536);
+    private final ProjectionResources projectionResources = new ProjectionResources();
     private final DesktopForms.PathField bias = new DesktopForms.PathField(text("Bias raster", "采样偏差栅格"), JFileChooser.FILES_ONLY,
         text("Training rasters (ASC, MXE, GRD, BIL)", "训练栅格（ASC、MXE、GRD、BIL）"), "asc", "mxe", "grd", "bil");
     private final DesktopForms.PathField testSamples = new DesktopForms.PathField(text("Test samples CSV", "测试样点 CSV"), JFileChooser.FILES_ONLY,
@@ -196,10 +193,7 @@ final class DesktopSettings {
                 "变量重要性分析等训练操作可使用的并行线程数。"));
         add(resources, workerHeap.component(text("Maximum Java heap for the training worker, in MiB. Total memory also includes other process and engine overhead.",
             "训练工作进程的 Java 堆上限，以 MiB 计。总内存还包括其他进程及引擎开销。")));
-        add(resources, parallelism.component(text("Controls concurrent raster window processing in the matrix engine. Adjust for available CPU and memory.",
-            "控制矩阵引擎对栅格窗口的并行处理。可根据可用 CPU 和内存调整。")));
-        add(resources, projectionBudget.component(text("Memory budget for matrix job read buffers, processing blocks, and working heap.",
-            "矩阵作业用于读取缓冲区、计算块和工作堆的内存预算。")));
+        projectionResources.addControls(resources);
         feature(resources, "verbose", text("Verbose training log", "详细训练日志"), false,
             text("Writes additional training details to the job log.", "将更多训练细节写入作业日志。"));
 
@@ -229,7 +223,10 @@ final class DesktopSettings {
 
     Map<String,Object> options() {
         Map<String,Object> result = new LinkedHashMap<>();
-        options.forEach((key, value) -> result.put(key, value.get()));
+        options.forEach((key, supplier) -> {
+            Object value = supplier.get();
+            if (value != null) result.put(key, value);
+        });
         Path biasFile = bias.value();
         if (biasFile != null) result.put("biasFile", biasFile.toString());
         Path testFile = testSamples.value();
@@ -253,10 +250,7 @@ final class DesktopSettings {
     }
 
     Map<String,Object> projectionResources() {
-        Map<String,Object> result = new LinkedHashMap<>();
-        result.put("parallelism", parallelism.value());
-        result.put("memoryBudgetMiB", projectionBudget.value());
-        return result;
+        return projectionResources.values();
     }
 
     Object workerHeap() { return workerHeap.value(); }
@@ -270,7 +264,7 @@ final class DesktopSettings {
     }
 
     private NumberField option(JPanel panel, String key, NumberField field, String explanation) {
-        options.put(key, field::value);
+        options.put(key, () -> field.field.isEnabled() ? field.value() : null);
         add(panel, field.component(explanation));
         return field;
     }
@@ -293,7 +287,7 @@ final class DesktopSettings {
         container.add(left);
         container.add(right);
 
-        JPanel outer = new JPanel(new BorderLayout());
+        JPanel outer = DesktopForms.scrollable(720);
         outer.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         outer.add(container, BorderLayout.PAGE_START);
         return outer;
@@ -327,6 +321,24 @@ final class DesktopSettings {
             if (!Double.isFinite(number) || !range.test(number)) throw new NumberFormatException();
             return number;
         });
+    }
+
+    static final class ProjectionResources {
+        private final NumberField parallelism = integer(text("Projection parallelism", "投影并行度"),
+            String.valueOf(defaultParallelism()), 1, 128);
+        private final NumberField budget = integer(text("Projection memory budget (MiB)", "投影内存预算（MiB）"),
+            String.valueOf(defaultProjectionBudgetMiB()), 32, 65536);
+
+        void addControls(JPanel panel) {
+            add(panel, parallelism.component(text("Controls concurrency in the matrix engine. Adjust for available CPU and memory.",
+                "控制矩阵引擎的并行处理。可根据可用 CPU 和内存调整。")));
+            add(panel, budget.component(text("Memory budget for matrix job read buffers, processing blocks, and working heap.",
+                "矩阵作业用于读取缓冲区、计算块和工作堆的内存预算。")));
+        }
+
+        Map<String,Object> values() {
+            return DesktopJobs.map("parallelism", parallelism.value(), "memoryBudgetMiB", budget.value());
+        }
     }
 
     private static final class NumberField {

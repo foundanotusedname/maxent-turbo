@@ -157,9 +157,11 @@ public final class ModelArchive {
         Path target = JobStore.path(request, "outputDirectory");
         String species = component(required(request, "speciesId"));
         Map<String,Object> defaults = request.containsKey("defaults") ? Json.object(request.get("defaults")) : Collections.emptyMap();
+        Object includeDiagnostics = request.getOrDefault("includeDiagnostics", true);
+        if (!(includeDiagnostics instanceof Boolean)) throw new IllegalArgumentException("includeDiagnostics must be a boolean");
         List<String> members = new ArrayList<String>();
         String single = species + ".lambdas";
-        for (String filename : inventory(source)) {
+        for (String filename : inventory(source, 1)) {
             if (filename.equals(single)) {
                 members.clear();
                 members.add(species);
@@ -169,15 +171,23 @@ public final class ModelArchive {
                 members.add(filename.substring(0, filename.length() - ".lambdas".length()));
         }
         ModelArchive archive = seal(source, target, species, members, Collections.singleton(species), defaults,
-            JobStore.map("origin", "existing-maxent-outputs", "speciesId", species), Collections.emptyMap());
+            JobStore.map("origin", "existing-maxent-outputs", "speciesId", species), Collections.emptyMap(), (Boolean) includeDiagnostics);
         return archive.description();
     }
 
     static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
                              Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations) throws IOException {
+        return seal(source, destination, species, sourceMembers, sourceSpecies, defaults, training, observations, true);
+    }
+
+    private static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
+                                     Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations,
+                                     boolean includeDiagnostics) throws IOException {
         Path raw = source.toAbsolutePath().normalize();
         Path target = destination.toAbsolutePath().normalize();
-        if (target.startsWith(raw) || raw.startsWith(target)) throw new IllegalArgumentException("Archive target and training source must be separate");
+        // Projection-only imports read the original weights and results directly, so a child job directory is safe.
+        if (raw.startsWith(target) || (includeDiagnostics && target.startsWith(raw)))
+            throw new IllegalArgumentException("Archive target and training source must be separate");
         if (Files.exists(target, NO_LINKS)) throw new FileAlreadyExistsException(target.toString());
         if (sourceMembers.isEmpty()) throw new IOException("No weights for " + species + " in " + raw);
         Map<String,Object> prediction = ModelBundle.validateDefaults(defaults);
@@ -214,11 +224,14 @@ public final class ModelArchive {
                 records.add(record);
             }
 
-            for (String relative : inventory(raw)) {
-                Path path = Paths.get(relative);
-                String name = path.getFileName().toString();
-                if (relative.equals("maxentResults.csv") || relative.equals("maxent.log") || speciesOwns(species, sourceSpecies, name))
-                    copyFile(raw, relative, temporary, DIAGNOSTICS + relative, files);
+            if (includeDiagnostics) {
+                for (String relative : inventory(raw)) {
+                    String name = Paths.get(relative).getFileName().toString();
+                    if (relative.equals("maxentResults.csv") || relative.equals("maxent.log") || speciesOwns(species, sourceSpecies, name))
+                        copyFile(raw, relative, temporary, DIAGNOSTICS + relative, files);
+                }
+            } else if (Files.exists(raw.resolve("maxentResults.csv"), NO_LINKS)) {
+                copyFile(raw, "maxentResults.csv", temporary, RESULTS, files);
             }
             Map<String,Object> diagnostics = diagnostics(raw, temporary, species, names, records, files, observations);
             if (!observations.isEmpty() && !"complete".equals(diagnostics.get("mode")))
@@ -389,9 +402,13 @@ public final class ModelArchive {
     }
 
     private static List<String> inventory(Path root) throws IOException {
+        return inventory(root, Integer.MAX_VALUE);
+    }
+
+    private static List<String> inventory(Path root, int depth) throws IOException {
         if (!Files.isDirectory(root, NO_LINKS)) throw new IOException("Missing or symlinked directory: " + root);
         List<String> names = new ArrayList<String>();
-        try (Stream<Path> paths = Files.walk(root)) {
+        try (Stream<Path> paths = Files.walk(root, depth)) {
             Iterator<Path> files = paths.iterator();
             while (files.hasNext()) {
                 Path file = files.next();
