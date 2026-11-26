@@ -1,6 +1,6 @@
 # MaxEnt Turbo (maxent-turbo)
 
-本项目基于 MaxEnt 3.4.4 进行现代高性能重构与增强，提供物种分布模型（SDM）的高性能训练、多情景 GeoTIFF 矩阵快速投影、分块级断点恢复、选择性输出、参数灵活配置（支持自定义随机种子与特征样点阈值）以及双语现代化桌面客户端（GUI）与 Python SDK。
+本项目基于 MaxEnt 3.4.4 进行现代高性能重构与增强，提供物种分布模型（SDM）的高性能训练、多情景 GeoTIFF 矩阵快速投影、分块级断点恢复、选择性输出、参数灵活配置（支持自定义随机种子与特征样点阈值）以及双语现代化桌面客户端（GUI）、Python SDK 和 R 接口。
 
 ## 核心特性
 
@@ -17,6 +17,8 @@ Windows x64 训练与推理桌面版的启动、作业恢复与构建说明见 [
 解压 Windows x64 发布包后，直接双击根目录唯一的 `MaxEnt Turbo.bat` 即可启动桌面客户端。命令行用法仍为 `bin\maxent.bat help` 或 `bin\maxent.bat <命令> <请求>`。
 
 矩阵投影支持一次生成多张阈值二值图，按场景和物种记录实际阈值与适生像元数。`preflight` 检查图层、模型依赖与输出资源，`--progress-events` 提供 NDJSON 进度。Python SDK 可通过 `pip install -e ./python` 安装。
+
+R 接口 `maxentturbo` 支持模型训练、矩阵投影和持久化作业，也可通过 `terra` 读写栅格。安装方式和完整示例见 [R 接口指南](r/README.md)。
 
 ```powershell
 py scripts/build.py --output build/matrix-release --main-class density.backend.BackendCli --artifact build/maxent-matrix.jar

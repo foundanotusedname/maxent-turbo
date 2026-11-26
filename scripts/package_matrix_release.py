@@ -27,6 +27,8 @@ STATIC_FILES = {
     "license-summary.txt": "license-summary.txt",
     "license-3rd-party.txt": "license-3rd-party.txt",
 }
+R_PACKAGE_FILES = (".Rbuildignore", "DESCRIPTION", "LICENSE", "NAMESPACE", "README.md")
+R_PACKAGE_DIRECTORIES = ("R", "man", "tests")
 
 
 def build_jar(javac, java):
@@ -49,11 +51,25 @@ def release_files(jar):
     sdk = ROOT / "python/maxent_matrix"
     if not (sdk / "__init__.py").is_file():
         raise ValueError("Python SDK is missing: " + str(sdk))
+    r_sdk = ROOT / "r"
+    for name in ("DESCRIPTION", "NAMESPACE"):
+        if not (r_sdk / name).is_file():
+            raise ValueError("R SDK is missing " + str(r_sdk / name))
     files = {name: ROOT / source for name, source in STATIC_FILES.items()}
     files["bin/maxent-matrix.jar"] = jar
     for file in sdk.rglob("*"):
         if file.is_file() and "__pycache__" not in file.parts and file.suffix not in {".pyc", ".pyo"}:
             files[file.relative_to(ROOT).as_posix()] = file
+    for name in R_PACKAGE_FILES:
+        file = r_sdk / name
+        if file.is_file():
+            files[file.relative_to(ROOT).as_posix()] = file
+    for name in R_PACKAGE_DIRECTORIES:
+        for file in (r_sdk / name).rglob("*"):
+            relative = file.relative_to(r_sdk)
+            if (file.is_file() and not any(part.startswith(".") for part in relative.parts)
+                    and file.resolve() == file):
+                files[file.relative_to(ROOT).as_posix()] = file
     return files
 
 

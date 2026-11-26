@@ -142,6 +142,19 @@ with result.to_rasterio("binary_p10", model_id="species-a", scenario_id="current
 
 `projector.run(request)` 阻塞返回结果。两个方法均可接收字典、Pydantic 模型或 JSON 文件路径。流式回调会收到标准事件字典。失败时 SDK 抛出 `MatrixError`，可读取 `code`、`returncode`、`stderr` 和 `details`。多个物种或情景具有相同 `product_id` 时，使用 `model_id`、`scenario_id` 唯一定位。R 和 GIS 工具可通过结果 `artifacts[].path` 直接打开 GeoTIFF。
 
+## R 接口
+
+在源码或发布包根目录安装依赖和 R 源码包（无需 `rJava`，通过独立子进程调用后端 CLI 并流式解析 NDJSON 进度）。
+
+```r
+install.packages(c("jsonlite", "processx", "terra"))
+install.packages("r", repos = NULL, type = "source")
+library(maxentturbo)
+maxent_help()
+```
+
+如需显式选择 JAR 或 Java，使用 `maxent_configure(jar_path = ..., java_home = ...)` 或设置 `MAXENT_MATRIX_JAR` / `MAXENT_JAVA_HOME`。`maxent_train()` 支持 CSV 路径及内存中的 `data.frame` / `sf` 点对象，配合 `maxent_options()` 配置固定随机种子（`randomseedvalue`）与训练参数；安装可选依赖 `terra` 后，可用 `SpatRaster` 准备情景图层，并用 `maxent_rast()`、`maxent_rasters(..., stack = TRUE)` 打开投影结果，用 `maxent_artifact_table()` 和 `maxent_binary_products()` 汇总产物与阈值统计。异步作业支持 `maxent_submit()`、`maxent_wait()`、`maxent_result()`、`maxent_cancel()`、`maxent_resume()`、`maxent_artifacts()` 与 `maxent_cleanup()`，并覆盖 `maxent_inputs_prepare()`、`maxent_project_single()` 和 `maxent_batch()`。完整示例见 [R 接口指南](../r/README.md)。
+
 ## 从源码构建发布包
 
 在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.8+ 与 JDK 8+。已通过验收的 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-sdm-v2.0/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。

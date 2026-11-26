@@ -115,7 +115,7 @@ public final class ResumableProjectionTest {
         Map<String,Object> request=f.request("killed","raw",Arrays.<Object>asList(map("id","binary","kind","binary","format","mxe","threshold",.2,"thresholdScale","raw")));
         Json.object(((List<?>)request.get("scenarios")).get(0)).put("layers",large);
         Path job=Files.createDirectory(Paths.get((String)request.get("outputDirectory"))),input=f.root.resolve("child.json");FilesEx.writeJson(input,request);
-        Path log=f.root.resolve("child.log");String javaExecutable=Paths.get(System.getProperty("java.home"),"bin","java.exe").toString();
+        Path log=f.root.resolve("child.log");String javaExecutable=Paths.get(System.getProperty("java.home"),"bin",System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win")?"java.exe":"java").toString();
         Process process=new ProcessBuilder(javaExecutable,"-Djava.awt.headless=true","-cp",System.getProperty("java.class.path"),ResumableProjectionTest.class.getName(),"child",input.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         int committed=0;long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(45);
         try(WatchService watch=FileSystems.getDefault().newWatchService()) {

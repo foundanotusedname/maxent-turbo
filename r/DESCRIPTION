@@ -1,0 +1,33 @@
+Package: maxentturbo
+Title: R Interface to the MaxEnt Turbo Species Distribution Modeling Engine
+Version: 2.0.3
+Authors@R:
+    person("MaxEnt Turbo", "Contributors", role = c("aut", "cre"),
+           email = "maxent-turbo@users.noreply.github.com")
+Description: Provides an idiomatic R interface to the MaxEnt Turbo
+    (MaxEnt 2.0) Java backend CLI without rJava. Supports archival model
+    training, model package import/inspection/verification, matrix
+    projection preflight and planning, high-throughput multi-scenario
+    GeoTIFF matrix projection with live NDJSON progress streaming,
+    checkpoint resume, asynchronous job management, and seamless
+    integration with 'terra' SpatRaster objects.
+License: MIT + file LICENSE
+Encoding: UTF-8
+SystemRequirements: Java (>= 8); MaxEnt Turbo matrix CLI JAR
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Depends:
+    R (>= 4.0.0)
+Imports:
+    jsonlite (>= 1.8.0),
+    processx (>= 3.8.0),
+    stats,
+    tools,
+    utils
+Suggests:
+    cli,
+    sf,
+    terra (>= 1.7.0),
+    testthat (>= 3.0.0),
+    withr
+Config/testthat/edition: 3

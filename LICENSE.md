@@ -1,6 +1,7 @@
 The MIT License (MIT)
 
-Copyright (c) 2016 Steven Phillips, Miro Dudík and Rob Schapire
+Copyright (c) 2016 Steven Phillips, Miro Dudík and Rob Schapire (upstream Maxent 3.4.4)
+Copyright (c) 2026 MaxEnt Turbo Contributors (matrix projection engine, GeoTIFF I/O, SDKs, and desktop GUI)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

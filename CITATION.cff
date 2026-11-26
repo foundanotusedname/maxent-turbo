@@ -1,0 +1,55 @@
+cff-version: 1.2.0
+title: "MaxEnt Turbo: Bit-Exact, Shared-Input, Restartable GeoTIFF Matrix Projection Engine for MaxEnt"
+message: "If you use MaxEnt Turbo in your research, please cite both this software and the original Maxent publications (Phillips et al. 2006, 2017)."
+type: software
+version: "2.0.3"
+date-released: "2026-11-25"
+license: MIT
+repository-code: "https://github.com/foundanotusedname/maxent-turbo"
+authors:
+  - name: "MaxEnt Turbo Contributors"
+keywords:
+  - species distribution modeling
+  - MaxEnt
+  - GeoTIFF
+  - BigTIFF
+  - ecological niche modeling
+  - biodiversity projections
+  - scientific reproducibility
+references:
+  - type: article
+    title: "Maximum entropy modeling of species geographic distributions"
+    authors:
+      - family-names: Phillips
+        given-names: Steven J.
+      - family-names: Anderson
+        given-names: Robert P.
+      - family-names: Schapire
+        given-names: Robert E.
+    journal: "Ecological Modelling"
+    volume: 190
+    issue: "3-4"
+    start: 231
+    end: 259
+    year: 2006
+    doi: "10.1016/j.ecolmodel.2005.03.026"
+  - type: article
+    title: "Opening the black box: an open-source release of Maxent"
+    authors:
+      - family-names: Phillips
+        given-names: Steven J.
+      - family-names: Anderson
+        given-names: Robert P.
+      - family-names: Dudík
+        given-names: Miroslav
+      - family-names: Schapire
+        given-names: Robert E.
+      - family-names: Blair
+        given-names: Mary E.
+    journal: "Ecography"
+    volume: 40
+    issue: 7
+    start: 887
+    end: 893
+    year: 2017
+    doi: "10.1111/ecog.03049"

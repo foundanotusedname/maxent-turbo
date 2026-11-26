@@ -1,0 +1,148 @@
+name: MaxEnt Turbo CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  java-and-python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        java: ["8", "21"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy rasterio pydantic
+
+      - name: Build matrix CLI JAR and run all Java unit/integration tests
+        run: |
+          python scripts/build.py --output build/ci-matrix \
+            --main-class density.backend.BackendCli \
+            --artifact build/maxent-matrix.jar \
+            --tests \
+              density.AsciiWriterTest \
+              density.MatrixMxeSourceTest \
+              density.PreparedInputsTest \
+              density.ProjectionKernelTest \
+              density.RasterIoTest \
+              density.ResumableProjectionTest \
+              density.ScientificFormatterTest \
+              density.backend.BackendCliTest \
+              density.backend.FixedSeedReplicateTest \
+              density.backend.GeoTiffWindowSourceTest \
+              density.backend.GeoTiffWriterTest \
+              density.backend.MatrixProjectionTest \
+              density.backend.MatrixReleaseCliTest \
+              density.backend.MatrixResumeTest \
+              density.backend.MatrixThresholdTest \
+              density.backend.ModelBundleTest
+
+      - name: Build legacy-compatible engine JAR and run build guards
+        run: |
+          python scripts/build.py --output build/ci-engine --artifact build/maxent-engine.jar
+          python scripts/test_build_guards.py
+
+      - name: Verify seed parity against official MaxEnt 3.4.4 JAR
+        run: |
+          python scripts/verify_seed_parity.py --turbo-jar build/maxent-engine.jar
+
+      - name: Verify independent NumPy reference predictor equivalence & cross-platform hashes
+        run: |
+          python scripts/verify_reference_equivalence.py \
+            --matrix-jar build/maxent-matrix.jar \
+            --engine-jar build/maxent-engine.jar \
+            --json-out build/cross_platform_digest_${{ matrix.os }}_jdk${{ matrix.java }}.json
+
+      - name: Run Python SDK unit and real-JAR integration tests
+        env:
+          PYTHONPATH: python
+          MAXENT_MATRIX_JAR: ${{ github.workspace }}/build/maxent-matrix.jar
+        run: |
+          python -m unittest discover -s python/tests -v
+
+      - name: Upload cross-platform digest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.os }}-jdk${{ matrix.java }}
+          path: build/cross_platform_digest_${{ matrix.os }}_jdk${{ matrix.java }}.json
+
+  r-sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build matrix CLI JAR
+        run: |
+          python scripts/build.py --output build/ci-r-matrix \
+            --main-class density.backend.BackendCli \
+            --artifact build/maxent-matrix.jar
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install spatial system libraries for terra (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgdal-dev libgeos-dev libproj-dev libsqlite3-dev libudunits2-dev
+
+      - name: Install R package dependencies
+        shell: Rscript {0}
+        run: |
+          pkgs <- c("jsonlite", "processx", "terra", "testthat", "pkgload")
+          install.packages(pkgs)
+          missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+          if (length(missing)) stop("Failed to install R packages: ", paste(missing, collapse = ", "))
+
+      - name: Build and check R package structure and Rd documentation
+        run: |
+          R CMD build r
+          R CMD check --no-manual --no-tests maxentturbo_*.tar.gz
+        env:
+          _R_CHECK_FORCE_SUGGESTS_: "false"
+
+      - name: Run R SDK tests against real backend JAR
+        env:
+          MAXENT_MATRIX_JAR: ${{ github.workspace }}/build/maxent-matrix.jar
+        shell: Rscript {0}
+        run: |
+          pkgload::load_all("r", quiet = TRUE)
+          res <- testthat::test_dir("r/tests/testthat", stop_on_failure = TRUE)

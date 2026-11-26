@@ -39,7 +39,22 @@ public final class FilesEx {
         } finally { Files.deleteIfExists(temporary); }
     }
     public static void atomicMove(Path source,Path target) throws IOException {
-        Files.move(source,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        AccessDeniedException lastDenied=null;
+        for(int attempt=0; attempt<10; attempt++) {
+            try {
+                Files.move(source,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch(AccessDeniedException denied) {
+                lastDenied=denied;
+                if(attempt==9) throw denied;
+                try { Thread.sleep(20L * (attempt + 1)); }
+                catch(InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw denied;
+                }
+            }
+        }
+        if(lastDenied!=null) throw lastDenied;
     }
     /** Resolve a portable relative path, rejecting traversal, alternate streams and symlink escape. */
     public static Path resolveInside(Path root,String relative) throws IOException {

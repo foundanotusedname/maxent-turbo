@@ -8,6 +8,10 @@ __pycache__/
 .pytest_cache/
 *.pyc
 *.class
+*.Rcheck/
+.Rproj.user/
+.Rhistory
+.RData
 
 # Keep the fixture inputs and small baseline notes. Machine-local experiments stay on disk.
 /analysis/*/
