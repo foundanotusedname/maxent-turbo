@@ -2,6 +2,12 @@
 
 Thank you for your interest in contributing to **MaxEnt Turbo**. This project is an independent derivative of upstream Maxent 3.4.4 (MIT-licensed; unaffiliated with the original Maxent authors). Every contribution must preserve strict numerical compatibility with upstream Maxent 3.4.4 unless explicitly documented and verified as an opt-in or reproducibility-preserving extension.
 
+## How to Contribute
+
+- Open a GitHub issue to discuss significant architecture, codec, or CLI changes before submitting a large patch.
+- Submit focused pull requests targeting `main` and include tests covering any new or modified behavior.
+- By submitting a contribution, you agree that it will be licensed under the repository's MIT License ([LICENSE.md](LICENSE.md)).
+
 ## Prerequisites
 
 - **JDK 8 or later** (bytecode target is Java 8 / class version 52; zero external build dependencies for the CLI/backend JAR).
@@ -36,21 +42,39 @@ Thank you for your interest in contributing to **MaxEnt Turbo**. This project is
    python scripts/build.py --output build/engine-verify --artifact build/maxent-engine.jar
    python scripts/test_build_guards.py
    python scripts/verify_seed_parity.py --turbo-jar build/maxent-engine.jar
-   python scripts/verify_reference_equivalence.py --matrix-jar build/maxent-matrix.jar
+   python scripts/verify_reference_equivalence.py --matrix-jar build/maxent-matrix.jar --engine-jar build/maxent-engine.jar
    ```
 
 3. **Run Python SDK tests (unit + real-JAR integration):**
 
+   POSIX (`bash`/`zsh`):
    ```bash
    MAXENT_MATRIX_JAR=build/maxent-matrix.jar PYTHONPATH=python \
      python -m unittest discover -s python/tests -v
    ```
 
-4. **Run R package tests:**
+   Windows PowerShell:
+   ```powershell
+   $env:MAXENT_MATRIX_JAR = "$PWD\build\maxent-matrix.jar"
+   $env:PYTHONPATH = "python"
+   py -m unittest discover -s python/tests -v
+   ```
 
+4. **Run R package tests and package checks:**
+
+   POSIX (`bash`/`zsh`):
    ```bash
    MAXENT_MATRIX_JAR=build/maxent-matrix.jar \
      Rscript -e "pkgload::load_all('r', quiet=TRUE); testthat::test_dir('r/tests/testthat')"
+   R CMD build r && R CMD check --no-manual --no-tests maxentturbo_*.tar.gz
+   ```
+
+   Windows PowerShell:
+   ```powershell
+   $env:MAXENT_MATRIX_JAR = "$PWD\build\maxent-matrix.jar"
+   Rscript -e "pkgload::load_all('r', quiet=TRUE); testthat::test_dir('r/tests/testthat')"
+   R CMD build r
+   R CMD check --no-manual --no-tests maxentturbo_*.tar.gz
    ```
 
 ## Compatibility Rules

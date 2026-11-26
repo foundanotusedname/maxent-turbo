@@ -2,8 +2,8 @@ Package: maxentturbo
 Title: R Interface to the MaxEnt Turbo Species Distribution Modeling Engine
 Version: 2.0.3
 Authors@R:
-    person("MaxEnt Turbo", "Contributors", role = c("aut", "cre"),
-           email = "maxent-turbo@users.noreply.github.com")
+    person(given = "foundanotusedname", role = c("aut", "cre"),
+           email = "271935189+foundanotusedname@users.noreply.github.com")
 Description: Provides an idiomatic R interface to the MaxEnt Turbo
     (MaxEnt 2.0) Java backend CLI without rJava. Supports archival model
     training, model package import/inspection/verification, matrix

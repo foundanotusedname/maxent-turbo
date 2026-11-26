@@ -7,7 +7,7 @@ date-released: "2026-11-25"
 license: MIT
 repository-code: "https://github.com/foundanotusedname/maxent-turbo"
 authors:
-  - name: "MaxEnt Turbo Contributors"
+  - name: "foundanotusedname"
 keywords:
   - species distribution modeling
   - MaxEnt

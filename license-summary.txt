@@ -1,6 +1,7 @@
-Maxent is distributed under MIT license (see LICENSE.md). The terms
-of the licenses of third-party libraries can be found in
-license-3rd-party.txt. A condensed list is also reproduced here:
+MaxEnt Turbo (derived from Maxent 3.4.4) is distributed under the MIT License
+(see LICENSE.md). The terms of the licenses of third-party libraries and
+bundled desktop components can be found in license-3rd-party.txt. A condensed
+list is also reproduced here:
 
 ptolemy/plot:
 PtPlot
@@ -25,3 +26,15 @@ Little Endian input and output streams
 Copyright (c) 1998, 1999, 2002 Elliotte Rusty Harold
 http://www.cafeaulait.org/books/javaio/ioexamples/index.html
 Public domain
+
+lib/flatlaf-3.4.1.jar (desktop distribution only):
+FlatLaf 3.4.1
+Copyright (C) 2019-2024 FormDev Software GmbH. All rights reserved.
+https://www.formdev.com/flatlaf/
+Apache License, Version 2.0
+
+runtime/ (portable desktop distribution only):
+Eclipse Temurin OpenJDK 21 JRE (Adoptium)
+https://adoptium.net/
+GNU General Public License, version 2, with the Classpath Exception
+(full notices in runtime/legal/ inside desktop distributions)

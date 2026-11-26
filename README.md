@@ -1,73 +1,93 @@
-# MaxEnt Turbo (maxent-turbo)
+# MaxEnt Turbo (`maxent-turbo`)
 
-本项目基于 MaxEnt 3.4.4 进行现代高性能重构与增强，提供物种分布模型（SDM）的高性能训练、多情景 GeoTIFF 矩阵快速投影、分块级断点恢复、选择性输出、参数灵活配置（支持自定义随机种子与特征样点阈值）以及双语现代化桌面客户端（GUI）、Python SDK 和 R 接口。
+[简体中文](README.zh-CN.md)
 
-## 核心特性
+**MaxEnt Turbo (v2.0.3)** is a high-performance, bit-exact, restartable multi-scenario GeoTIFF matrix projection engine, desktop application, CLI, Python SDK, and R package built as an independent derivative of open-source **Maxent 3.4.4** (Phillips et al., 2006, 2017; MIT License). *MaxEnt Turbo is unaffiliated with the original Maxent authors.*
 
-- **高性能多情景矩阵投影**：原生读写 GeoTIFF / MXE（兼容 Chunky 与单波段 Planar 布局），跨物种共享栅格块解码并在单次求值中输出连续图与多阈值二值图，避免低效的中间 ASC 文本转换。
-- **现代化双语桌面端 (MaxEnt Turbo GUI v2.0.3)**：免配置即开即用（内置 OpenJDK 21 运行时，自适应高分屏与任务栏可用区域），包含模型训练、独立模型推理、双语预检 (Preflight)、独立投影并行度与内存预算控制、实时进度与日志恢复。
-- **科学可复现性**：支持自定义固定随机种子（默认 0，可设任意整数）或变动随机种子，在交叉验证、Bootstrap 与子抽样重复训练中均严格保证序列可复现且各折抽样互不重复。
-- **双语专业术语体系**：界面与悬浮提示全面附带中英双语专有名词（Feature Classes, Regularization, Extrapolation, Clamping, Jackknife, P10, MaxSS 等），方便学术论文直接引用。
-- **断点恢复与容错**：矩阵投影支持块级检查点，遇到断电或中断可无损从中断块继续计算。
+MaxEnt Turbo preserves the statistical optimization core of Maxent 3.4.4 so trained models remain numerically identical to canonical Maxent 3.4.4, while re-engineering raster I/O, multi-species projection scheduling, checkpoint recovery, archival packaging, and user workflows.
 
-## 桌面端与软件包
+## Core Features
 
-Windows x64 训练与推理桌面版的启动、作业恢复与构建说明见 [桌面版中文文档](docs/DESKTOP.zh-CN.md) 和 [English desktop guide](docs/DESKTOP.md)。
+### 1. High-Performance Multi-Scenario Matrix Projection & Bit-Exact Fidelity
 
-解压 Windows x64 发布包后，直接双击根目录唯一的 `MaxEnt Turbo.bat` 即可启动桌面客户端。命令行用法仍为 `bin\maxent.bat help` 或 `bin\maxent.bat <命令> <请求>`。
+- **Zero-GDAL Native GeoTIFF / BigTIFF & MXE I/O**: Reads and writes uncompressed, Deflate (including integer/floating-point predictors 2 and 3), and LZW GeoTIFF / BigTIFF (`> 4 GiB`, compatible with Chunky and single-band Planar layouts) directly in Java 8+ bytecode, eliminating slow intermediate `.asc` text conversions.
+- **Cross-Species Shared Decoding & Single-Pass Evaluation**: Decodes each environmental raster strip once per scenario and shares decompressed blocks and the joint NoData validity mask across species, replicate members, continuous summaries (`mean`, `std`, `member`, clamping), and multiple thresholded binary maps (`p10`, `maxss`, `mtp`, `eqss`, or custom thresholds).
+- **Bit-Exact Compatibility with Maxent 3.4.4**: Matches all four output scales (`raw`, `logistic`, `cloglog`, `cumulative`), six feature classes, clamping, fade-by-clamping, and joint NoData masking with **0 IEEE-754 float32 bit discrepancies** across 122 legacy regression cases, 50 multi-feature fuzz models, and 34.83M-cell real-world rasters.
 
-矩阵投影支持一次生成多张阈值二值图，按场景和物种记录实际阈值与适生像元数。`preflight` 检查图层、模型依赖与输出资源，`--progress-events` 提供 NDJSON 进度。Python SDK 可通过 `pip install -e ./python` 安装。
+| Verified Benchmark | Baseline (Maxent 3.4.4) | MaxEnt Turbo | Speedup / Notes |
+| --- | ---: | ---: | --- |
+| **Single-species 3-replicate projection** (`8400×8400`, 12 layers, 34,829,706 valid cells, 8 cores; `mean`/`std`/`binary` + verification) | 1,716.84 s | 62.83 s | **~27.3× end-to-end** (native Float32+Byte projection vs. MXE ref: 636.37 s → 50.05 s, 0 bit diffs in `rasterio` & `terra`) |
+| **4-species shared-scenario matrix** (12 models, `8400×8400`, 12 layers, 12 UInt16 GeoTIFFs + verification, 8 cores, 768 MiB budget) | 4,568.35 s | 125.21 s | **36.5×** (**29.2×** including 31.28 s model packaging); **75% less** compressed source read (431.73 MB / 100,800 strips vs. 1,726.93 MB / 403,200 strips) |
+| **Global 30-arc-second scale & BigTIFF** (`43200×21600`, 933,120,000 cells/product, 768 MiB budget) | — | **687 MiB peak** | Bounded-memory window execution; **4,295,102,920-byte BigTIFF** verified across Java, `rasterio`, and `terra`; 1,000-model stress run at ~207 MiB peak |
 
-R 接口 `maxentturbo` 支持模型训练、矩阵投影和持久化作业，也可通过 `terra` 读写栅格。安装方式和完整示例见 [R 接口指南](r/README.md)。
+### 2. Multi-Interface Ecosystem & Desktop Client
 
-```powershell
-py scripts/build.py --output build/matrix-release --main-class density.backend.BackendCli --artifact build/maxent-matrix.jar
-py scripts/package_matrix_release.py --jar build/maxent-matrix.jar
+- **Desktop Client (`MaxEnt Turbo GUI v2.0.3`)**: Ready-to-use Windows x64 portable package with a bundled OpenJDK 21 runtime and adaptive high-DPI layout. Supports model training, standalone inference, preflight validation, projection concurrency and memory-budget controls, and live progress/log recovery (see [Desktop Guide](docs/DESKTOP.md)).
+- **JSON / NDJSON CLI** (`bin/maxent` and `bin/maxent.bat`): Provides `preflight`, `matrix-plan`, `matrix-project --progress-events`, `submit`, `status`, `cancel`, `resume`, `artifacts`, plus legacy `density.Project` compatibility (see [CLI Reference](docs/CLI_REFERENCE.md)).
+- **Python SDK (`maxent-matrix`)**: Provides typed requests, streaming NDJSON progress callbacks, and direct `rasterio` integration (see [python/](python/)).
+- **R Package (`maxentturbo`)**: Zero-`rJava` process-isolated interface supporting training, matrix projection, persistent jobs, `sf` occurrence inputs, and native `terra::SpatRaster` interoperability (see [R Package Guide](r/README.md)).
+
+### 3. Standalone Inference, Reproducibility & Fault Tolerance
+
+- **Standalone Model Inference**: Project archived model bundles or imported legacy MaxEnt outputs directly onto new environmental scenarios without retraining.
+- **Deterministic Random Seeds**: Supports fixed (`randomseedvalue`, default `0` or any integer) or variable random seeds with deterministic, non-overlapping replicate draws across cross-validation, bootstrap, and subsample runs, preserving SHA-256 parity with Maxent 3.4.4 in all upstream deterministic modes.
+- **Block-Level Checkpoint Resume**: Durable window checkpoints and SHA-256 input seals enable interrupted or power-lost matrix jobs to resume cleanly from the last committed block without recomputing finished work.
+
+## Quick Start
+
+### Desktop Release (Windows x64)
+
+Extract the portable Windows x64 release archive and double-click `MaxEnt Turbo.bat` in the root folder. No separate Java installation is required.
+
+### Python SDK
+
+```bash
+python -m pip install -e ./python
 ```
 
-发布目录为 `dist/maxent-sdm-v2.0/`。使用说明见 [CLI 与 SDK 接口](docs/CLI_REFERENCE.zh-CN.md)和[阈值规则](docs/THRESHOLD_RULES.zh-CN.md)。
+### R Package (`maxentturbo`)
 
-## 使用和验证
-
-构建需要 Python 3.8+ 和 JDK 8+，产物使用 Java 8 字节码。构建无需下载依赖。
-
-```powershell
-py scripts/build.py --output build/backend --main-class density.backend.BackendCli --artifact build/maxent-backend.jar
-java -jar build/maxent-backend.jar help
-py scripts/backend_demo.py
-
-# 传统入口及独立投影的兼容构建
-py scripts/build.py --output build/backend-engine --artifact build/maxent-engine.jar
-py scripts/regression.py --optimized build/maxent-engine.jar --output analysis/backend/regression-local
+```r
+install.packages("r", repos = NULL, type = "source")
 ```
 
-如工具链不在 PATH，可通过 `--javac`、`--java` 指定可执行文件；详情见 [脚本说明](scripts/README.md)。
+### Build from Source
 
-传统入口和独立投影命令如下。
+Requirements: **Python 3.9+** and **JDK 8+** (targets Java 8 bytecode; no Maven/Gradle downloads required).
 
-```powershell
-java -jar build/maxent-engine.jar
-java -cp build/maxent-engine.jar density.Project model.lambdas environment prediction.asc visible=false writeclampgrid=true
+```bash
+# 1. Build the matrix CLI JAR
+python scripts/build.py --output build/matrix-release \
+  --main-class density.backend.BackendCli \
+  --artifact build/maxent-matrix.jar
+
+# 2. Verify CLI entrypoint
+java -jar build/maxent-matrix.jar help
+
+# 3. Package portable CLI + Python SDK + R package bundle (optional)
+python scripts/package_matrix_release.py --jar build/maxent-matrix.jar
+
+# 4. Build legacy-compatible engine JAR (optional)
+python scripts/build.py --output build/backend-engine --artifact build/maxent-engine.jar
 ```
 
-## 代码与交付资料
+If `javac` or `java` is not on `PATH`, pass `--javac` and `--java` explicitly.
 
-- [后端接入契约](docs/backend-api.zh-CN.md)和[请求示例](examples/backend/README.md)说明训练、共享输入、投影和作业管理。
-- [模型归档与 GeoTIFF 矩阵投影](docs/matrix-projection.zh-CN.md)说明多情景请求、断点恢复和已有科研管线迁移。
-- [单物种性能优化](docs/performance-real-grid.zh-CN.md)记录完整项目范围内的同格式计时与文件核验。
-- [第一轮交付报告](docs/round-one-delivery.zh-CN.md)和冻结的开发包记录原始基准与第一轮产物。复现第一轮构建时使用该冻结包。
-- [第一轮实现说明](docs/round-one-implementation.zh-CN.md)：文件边界、兼容策略、预测工作状态与第二轮接口。
-- [src/main/java](src/main/java/)：可构建的开发源码。
-- [src/test/java](src/test/java/)：原生栅格 I/O、预测内核与独立原版对照探针。
-- [src/main/resources](src/main/resources/)：参数定义、帮助模板和 getopt 语言资源。
-- [scripts](scripts/)：离线构建、三方回归和性能验证入口。
-- [原始发行文件](distribution/maxent/)：来自用户提供的 `F:/download/maxent.zip`。
-- [官方源码快照](upstream/Maxent/)及[来源记录](upstream/provenance.json)：固定提交 `963d0114e05a39f92f832dfbe800c22442d9d8a6`。
+## Documentation
 
-以下资料记录修改前的分析与观测，可用于追溯优化依据：
+- [Desktop Guide (English)](docs/DESKTOP.md) · [桌面端中文文档](docs/DESKTOP.zh-CN.md)
+- [CLI and SDK Reference (English)](docs/CLI_REFERENCE.md) · [中文版](docs/CLI_REFERENCE.zh-CN.md)
+- [Binary Threshold Rules (English)](docs/THRESHOLD_RULES.md) · [中文版](docs/THRESHOLD_RULES.zh-CN.md)
+- [R Package Guide (`maxentturbo`)](r/README.md)
+- [Matrix Projection & Archival Migration (中文)](docs/matrix-projection.zh-CN.md)
+- [Performance Reports (中文): Matrix](docs/performance-matrix.zh-CN.md) · [Bounded 4-Species](docs/performance-bounded.zh-CN.md) · [Real-Grid Re-Benchmark](docs/performance-real-grid.zh-CN.md)
+- [Known Limitations and Scope Boundaries](docs/KNOWN_LIMITATIONS.md)
+- [Contributing Guide](CONTRIBUTING.md)
 
-- [代码解析与架构初评](docs/architecture-review.zh-CN.md)
-- [原版推理性能分析](docs/inference-performance-review.zh-CN.md)
-- [原版行为基线](analysis/README.md)
+## License, Provenance & Citation
 
-官方源码与发行 JAR 来源对照已完成。源码中的四处 Extractor 背景数组类型不一致按发行字节码修复为 `double[]`，从原版源码构建的对照版会应用同样的独立构建修复；上游快照不被改写。许可证与第三方许可文件随源码和 JAR 一并保留。
+- **License**: Released under the MIT License ([LICENSE.md](LICENSE.md)), with third-party and bundled desktop runtime notices documented in [license-summary.txt](license-summary.txt) and [license-3rd-party.txt](license-3rd-party.txt).
+- **Upstream Provenance**: Unmodified Maxent 3.4.4 sources are preserved in [upstream/Maxent/](upstream/Maxent/) (`963d0114e05a39f92f832dfbe800c22442d9d8a6`; see [upstream/provenance.json](upstream/provenance.json)).
+- **Citation**: If you use MaxEnt Turbo in academic work, please cite both this repository ([CITATION.cff](CITATION.cff)) and the canonical Maxent papers:
+  - Phillips, S. J., Anderson, R. P., & Schapire, R. E. (2006). Maximum entropy modeling of species geographic distributions. *Ecological Modelling*, 190(3–4), 231–259.
+  - Phillips, S. J., Anderson, R. P., Dudík, M., Schapire, R. E., & Blair, M. E. (2017). Opening the black box: an open-source release of Maxent. *Ecography*, 40(7), 887–893.

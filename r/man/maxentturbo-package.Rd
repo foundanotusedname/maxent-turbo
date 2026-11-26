@@ -42,7 +42,7 @@ persistent jobs with \code{\link[=maxent_submit]{maxent_submit()}}, \code{\link[
 }
 }
 \author{
-\strong{Maintainer}: MaxEnt Turbo Contributors \email{maxent-turbo@users.noreply.github.com}
+\strong{Maintainer}: foundanotusedname \email{271935189+foundanotusedname@users.noreply.github.com}
 
 }
 \keyword{internal}
