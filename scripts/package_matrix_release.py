@@ -71,7 +71,8 @@ def release_files(jar):
     for name in R_PACKAGE_DIRECTORIES:
         for file in (r_sdk / name).rglob("*"):
             relative = file.relative_to(r_sdk)
-            if (file.is_file() and not any(part.startswith(".") for part in relative.parts)
+            if (file.is_file() and file.suffix.lower() != ".log"
+                    and not any(part.startswith(".") for part in relative.parts)
                     and file.resolve() == file):
                 files[file.relative_to(ROOT).as_posix()] = file
     return files
