@@ -8,11 +8,13 @@ occurrence point inputs, or `cli` for styled progress messages).
 
 ## Install
 
-From the repository or matrix release root, install the R package:
+Install the dependencies in R, then run `R CMD INSTALL r` from the repository or extracted CLI release directory. Install `terra` for raster access.
 
 ```r
-install.packages(c("jsonlite", "processx", "terra"))
-install.packages("r", repos = NULL, type = "source")
+install.packages(c("jsonlite", "processx"))
+```
+
+```r
 library(maxentturbo)
 ```
 

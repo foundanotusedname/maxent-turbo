@@ -1,0 +1,174 @@
+{
+  "measured_on": "2026-11-24",
+  "platform": "One Windows x64 workstation, Temurin 21.0.13.1+2 for both programs",
+  "programs_in_array_order": [
+    "Maxent 3.4.4",
+    "MaxEnt Turbo v2.0.1"
+  ],
+  "maxent_jar_sha256": "4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e",
+  "turbo_jar_sha256": "5bec1b2c45943df4f1851cc64dd56d19e1d183ddb721d31e1b9557cc897de9ac",
+  "turbo_source_commit": "d4fd270748adbef2f555fcd996c1d8c851f3c649",
+  "batch_workload": {
+    "species": 10,
+    "pretrained_replicates_per_species": 3,
+    "scenarios": 2,
+    "model_output_scale": "cloglog",
+    "products": [
+      "float32 mean",
+      "float32 population standard deviation",
+      "byte P10"
+    ],
+    "tiffs_per_pair_per_program": 60,
+    "compression": "Deflate level 1; Predictor 3 for Float32"
+  },
+  "methods": {
+    "batch_baseline": "Fresh Maxent density.Project JVM per replicate, then NumPy/GDAL aggregation and GeoTIFF output",
+    "batch_turbo": "Matrix projection reading GeoTIFF with CLI and worker JVMs and GeoTIFF output",
+    "same_format_mxe": "A fresh density.Project JVM per run, same MXE input and output formats, runtime, CLI flags and heap. One replicate projected to both scenarios.",
+    "timed_scope": "JVM startup, projection and file writing. Independent audit and one-time preparation are timed separately.",
+    "first_use_estimate": "Median batch projection time plus each program’s separately measured one-time preparation. No training stage is included.",
+    "comparability": "Both runs in each pair use the same CPU affinity budget. OS cache is not cleared; formats, JVM orchestration and TIFF block layouts differ in batch tests."
+  },
+  "cases": [
+    {
+      "grid_pixels": [
+        1024,
+        1024
+      ],
+      "physical_cores_available_to_each_program": 8,
+      "pairs": [
+        {
+          "order": [
+            "stock",
+            "turbo"
+          ],
+          "stock_then_turbo_batch_seconds": [
+            43.011222,
+            22.256396
+          ],
+          "stock_then_turbo_same_format_mxe_seconds": [
+            5.253375,
+            2.370177
+          ],
+          "equivalence": {
+            "geo_tiffs_independently_compared": 60,
+            "geotiff_mask_mismatches": 0,
+            "geotiff_max_absolute_float_error": 0.0,
+            "geotiff_binary_mismatches": 0,
+            "same_format_mxe_sha256_matched": 2
+          }
+        },
+        {
+          "order": [
+            "turbo",
+            "stock"
+          ],
+          "stock_then_turbo_batch_seconds": [
+            43.119876,
+            22.625568
+          ],
+          "stock_then_turbo_same_format_mxe_seconds": [
+            4.946682,
+            2.395391
+          ],
+          "equivalence": {
+            "geo_tiffs_independently_compared": 60,
+            "geotiff_mask_mismatches": 0,
+            "geotiff_max_absolute_float_error": 0.0,
+            "geotiff_binary_mismatches": 0,
+            "same_format_mxe_sha256_matched": 2
+          }
+        },
+        {
+          "order": [
+            "stock",
+            "turbo"
+          ],
+          "stock_then_turbo_batch_seconds": [
+            43.727527,
+            22.083747
+          ],
+          "stock_then_turbo_same_format_mxe_seconds": [
+            4.910788,
+            2.379866
+          ],
+          "equivalence": {
+            "geo_tiffs_independently_compared": 60,
+            "geotiff_mask_mismatches": 0,
+            "geotiff_max_absolute_float_error": 0.0,
+            "geotiff_binary_mismatches": 0,
+            "same_format_mxe_sha256_matched": 2
+          }
+        }
+      ],
+      "batch_projection_median_seconds": [
+        43.119876,
+        22.256396
+      ],
+      "same_format_mxe_median_seconds": [
+        4.946682,
+        2.379866
+      ],
+      "estimated_first_use_seconds": [
+        47.476044,
+        97.436688
+      ],
+      "one_time_preparation_seconds": [
+        4.356168,
+        75.180292
+      ],
+      "batch_projection_ratio": 1.937415,
+      "same_format_mxe_ratio": 2.078555,
+      "estimated_first_use_ratio": 0.48725
+    },
+    {
+      "grid_pixels": [
+        8400,
+        8400
+      ],
+      "physical_cores_available_to_each_program": 4,
+      "pairs": [
+        {
+          "order": [
+            "stock",
+            "turbo"
+          ],
+          "stock_then_turbo_batch_seconds": [
+            2087.579703,
+            574.722215
+          ],
+          "stock_then_turbo_same_format_mxe_seconds": [
+            217.902581,
+            87.587408
+          ],
+          "equivalence": {
+            "geo_tiffs_independently_compared": 60,
+            "geotiff_mask_mismatches": 0,
+            "geotiff_max_absolute_float_error": 0.0,
+            "geotiff_binary_mismatches": 0,
+            "same_format_mxe_sha256_matched": 2
+          }
+        }
+      ],
+      "batch_projection_median_seconds": [
+        2087.579703,
+        574.722215
+      ],
+      "same_format_mxe_median_seconds": [
+        217.902581,
+        87.587408
+      ],
+      "estimated_first_use_seconds": [
+        2293.469859,
+        655.209307
+      ],
+      "one_time_preparation_seconds": [
+        205.890156,
+        80.487091
+      ],
+      "batch_projection_ratio": 3.632328,
+      "same_format_mxe_ratio": 2.48783,
+      "estimated_first_use_ratio": 3.500362
+    }
+  ]
+}

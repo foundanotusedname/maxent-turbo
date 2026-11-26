@@ -192,13 +192,15 @@ maxent_find_jar <- function(jar_path) {
   if (nzchar(packaged)) {
     return(abs_path(packaged))
   }
+  release <- paste0("maxent-turbo-cli-v", utils::packageVersion("maxentturbo"))
   directory <- getwd()
   repeat {
     candidates <- file.path(directory, c(
       "maxent-matrix.jar",
       "bin/maxent-matrix.jar",
-      "dist/maxent-sdm-v2.0/bin/maxent-matrix.jar",
-      "build/maxent-matrix.jar"
+      file.path("dist", release, "bin", "maxent-matrix.jar"),
+      "build/maxent-matrix.jar",
+      "dist/maxent-sdm-v2.0/bin/maxent-matrix.jar"
     ))
     found <- candidates[file.exists(candidates) & !dir.exists(candidates)]
     if (length(found)) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and package the MaxEnt 2.0 matrix engine and its integration assets."""
+"""Build the MaxEnt Turbo CLI release and its Python and R SDK source packages."""
 
 import argparse
 import hashlib
@@ -12,7 +12,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "maxent-sdm-v2.0"
+VERSION = "2.0.5"
+RELEASE = f"maxent-turbo-cli-v{VERSION}"
 MAIN_CLASS = "density.backend.BackendCli"
 MANIFEST = "MANIFEST.sha256"
 STATIC_FILES = {
@@ -21,8 +22,11 @@ STATIC_FILES = {
     "python/pyproject.toml": "python/pyproject.toml",
     "templates/matrix_project_template.json": "templates/matrix_project_template.json",
     "templates/train_archive_template.json": "templates/train_archive_template.json",
+    "docs/CLI_REFERENCE.md": "docs/CLI_REFERENCE.md",
     "docs/CLI_REFERENCE.zh-CN.md": "docs/CLI_REFERENCE.zh-CN.md",
+    "docs/THRESHOLD_RULES.md": "docs/THRESHOLD_RULES.md",
     "docs/THRESHOLD_RULES.zh-CN.md": "docs/THRESHOLD_RULES.zh-CN.md",
+    "CITATION.cff": "CITATION.cff",
     "LICENSE.md": "LICENSE.md",
     "license-summary.txt": "license-summary.txt",
     "license-3rd-party.txt": "license-3rd-party.txt",
@@ -32,7 +36,7 @@ R_PACKAGE_DIRECTORIES = ("R", "man", "tests")
 
 
 def build_jar(javac, java):
-    output = ROOT / "build/software-package"
+    output = ROOT / "build" / f"software-package-{VERSION}"
     command = [sys.executable, str(ROOT / "scripts/build.py"), "--output", str(output),
                "--main-class", MAIN_CLASS]
     if javac:
@@ -154,7 +158,9 @@ def package(jar):
         else:
             print("Previous release preserved at:", previous, file=sys.stderr)
     print("Release directory:", target)
-    print("Release ZIP:", dist / archive.name)
+    published_archive = dist / archive.name
+    print("Release ZIP:", published_archive)
+    print("Release SHA-256:", hashlib.sha256(published_archive.read_bytes()).hexdigest())
 
 
 def main():

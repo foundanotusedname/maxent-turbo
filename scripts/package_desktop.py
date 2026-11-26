@@ -13,10 +13,9 @@ from uuid import uuid4
 import zipfile
 
 from build import ROOT, compile_sources, java_tool
-from package_matrix_release import build_jar, release_files
+from package_matrix_release import VERSION, build_jar, release_files
 
 
-VERSION = "2.0.4"
 RELEASES = {language: f"maxent-turbo-desktop-v{VERSION}-windows-x64-{language}"
             for language in ("zh-CN", "en")}
 FLATLAF_NAME = "flatlaf-3.4.1.jar"
@@ -104,9 +103,8 @@ def write_package(staging, backend, frontend, flatlaf, runtime, language):
     release = RELEASES[language]
     app = staging / release
     app.mkdir()
-    files = release_files(backend)
-    if language == "en":
-        files = {name: source for name, source in files.items() if not name.endswith(".zh-CN.md")}
+    files = {name: source for name, source in release_files(backend).items()
+             if not name.startswith("docs/") or name.endswith(".zh-CN.md") == (language == "zh-CN")}
     guide = "DESKTOP.md" if language == "en" else "DESKTOP.zh-CN.md"
     files.update({
         "bin/maxent.bat": ROOT / "packaging/desktop/maxent.bat",

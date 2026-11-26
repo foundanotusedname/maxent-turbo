@@ -144,11 +144,9 @@ with result.to_rasterio("binary_p10", model_id="species-a", scenario_id="current
 
 ## R 接口
 
-在源码或发布包根目录安装依赖和 R 源码包（无需 `rJava`，通过独立子进程调用后端 CLI 并流式解析 NDJSON 进度）。
+在 R 中安装 `jsonlite` 和 `processx`。如需栅格访问，也安装 `terra`。然后在源码或 CLI 发行包根目录运行 `R CMD INSTALL r`。R 接口通过独立子进程调用后端 CLI 并流式解析 NDJSON 进度。
 
 ```r
-install.packages(c("jsonlite", "processx", "terra"))
-install.packages("r", repos = NULL, type = "source")
 library(maxentturbo)
 maxent_help()
 ```
@@ -157,4 +155,4 @@ maxent_help()
 
 ## 从源码构建发布包
 
-在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.8+ 与 JDK 8+。已通过验收的 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-sdm-v2.0/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。
+在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.9 或更高版本及 JDK 8 或更高版本。已有 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-turbo-cli-v2.0.5/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。

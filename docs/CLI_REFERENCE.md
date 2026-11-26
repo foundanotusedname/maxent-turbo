@@ -2,13 +2,13 @@
 
 ## Entry Points
 
-The packaged release exposes `bin/maxent` (Linux/macOS) and `bin/maxent.bat` (Windows), or can be invoked directly with Java 8+:
+From the extracted CLI ZIP, use `bin/maxent` on POSIX systems, `bin/maxent.bat` on Windows, or call the JAR directly with Java 8 or later. Set the input and output paths in the request templates before running a job.
 
 ```bash
-java -jar build/maxent-matrix.jar help
-java -jar build/maxent-matrix.jar train-archive templates/train_archive_template.json
-java -jar build/maxent-matrix.jar preflight templates/matrix_project_template.json
-java -jar build/maxent-matrix.jar matrix-project templates/matrix_project_template.json --progress-events
+java -jar bin/maxent-matrix.jar help
+java -jar bin/maxent-matrix.jar train-archive templates/train_archive_template.json
+java -jar bin/maxent-matrix.jar preflight templates/matrix_project_template.json
+java -jar bin/maxent-matrix.jar matrix-project templates/matrix_project_template.json --progress-events
 ```
 
 Every command writes a single UTF-8 JSON envelope (`{"ok":true|false, ...}`) to `stdout` (preceded by line-delimited NDJSON progress events when `--progress-events` is enabled) and operational logs to `stderr`. Process exit codes are standardized: `0` success, `1` execution error, `2` invalid request or failed preflight, `3` cancelled.

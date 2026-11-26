@@ -2,27 +2,35 @@
 
 [简体中文](README.zh-CN.md)
 
-**MaxEnt Turbo (v2.0.4)** is a high-performance, bit-exact, restartable multi-scenario GeoTIFF matrix projection engine, desktop application, CLI, Python SDK, and R package built as an independent derivative of open-source **Maxent 3.4.4** (Phillips et al., 2006, 2017; MIT License). *MaxEnt Turbo is unaffiliated with the original Maxent authors.*
+**MaxEnt Turbo (v2.0.5)** is an independent derivative of **Maxent 3.4.4** (Phillips et al., 2006, 2017; MIT License). It supports model training, multi-scenario GeoTIFF projection, and checkpoint recovery through a desktop application, CLI, Python SDK, and R package. *MaxEnt Turbo is unaffiliated with the original Maxent authors.*
 
-MaxEnt Turbo preserves the statistical optimization core of Maxent 3.4.4 so trained models remain numerically identical to canonical Maxent 3.4.4, while re-engineering raster I/O, multi-species projection scheduling, checkpoint recovery, archival packaging, and user workflows.
+Training uses the Maxent 3.4.4 statistical solver. In the tested fixed-seed SWD and raster configurations, weights and selected training outputs matched the upstream release. The performance benchmarks below measure projection from existing models. A matched training-speed benchmark remains to be run.
 
 ## Core Features
 
-### 1. High-Performance Multi-Scenario Matrix Projection & Bit-Exact Fidelity
+### 1. Multi-Scenario Matrix Projection
 
 - **Zero-GDAL Native GeoTIFF / BigTIFF & MXE I/O**: Reads and writes uncompressed, Deflate (including integer/floating-point predictors 2 and 3), and LZW GeoTIFF / BigTIFF (`> 4 GiB`, compatible with Chunky and single-band Planar layouts) directly in Java 8+ bytecode, eliminating slow intermediate `.asc` text conversions.
-- **Cross-Species Shared Decoding & Single-Pass Evaluation**: Decodes each environmental raster strip once per scenario and shares decompressed blocks and the joint NoData validity mask across species, replicate members, continuous summaries (`mean`, `std`, `member`, clamping), and multiple thresholded binary maps (`p10`, `maxss`, `mtp`, `eqss`, or custom thresholds).
-- **Bit-Exact Compatibility with Maxent 3.4.4**: Matches all four output scales (`raw`, `logistic`, `cloglog`, `cumulative`), six feature classes, clamping, fade-by-clamping, and joint NoData masking with **0 IEEE-754 float32 bit discrepancies** across 122 legacy regression cases, 50 multi-feature fuzz models, and 34.83M-cell real-world rasters.
+- **Shared raster decoding** reuses decoded environmental blocks across models in the same scenario. Each model uses the NoData mask of its required layers. Continuous summaries and binary thresholds can be generated in the same projection job.
+- **Numerical checks** cover agreement with Maxent 3.4.4 under the tested legacy and real-grid conditions. The independent projection verifier also checks 50 generated models against NumPy, including 10 models compared with Maxent 3.4.4. [Projection verifier](scripts/verify_reference_equivalence.py) · [Seed parity verifier](scripts/verify_seed_parity.py)
 
-| Verified Benchmark | Baseline (Maxent 3.4.4) | MaxEnt Turbo | Speedup / Notes |
+#### Paired projection benchmarks
+
+These Windows measurements compared Maxent 3.4.4 with Turbo **v2.0.1** using the same Java runtime. The batch tests used 10 species, three pre-trained model replicates per species, and two scenarios. Both workflows produced Float32 mean and population standard deviation rasters, plus Byte P10 maps. The baseline projected individual replicates with Maxent and then aggregated and wrote GeoTIFFs with NumPy and GDAL. Turbo used its matrix projection command. Each pair used the same number of physical cores.
+
+| Projection workload | Maxent 3.4.4 | Turbo v2.0.1 | Baseline time ÷ Turbo time |
 | --- | ---: | ---: | --- |
-| **Single-species 3-replicate projection** (`8400×8400`, 12 layers, 34,829,706 valid cells, 8 cores; `mean`/`std`/`binary` + verification) | 1,716.84 s | 62.83 s | **~27.3× end-to-end** (native Float32+Byte projection vs. MXE ref: 636.37 s → 50.05 s, 0 bit diffs in `rasterio` & `terra`) |
-| **4-species shared-scenario matrix** (12 models, `8400×8400`, 12 layers, 12 UInt16 GeoTIFFs + verification, 8 cores, 768 MiB budget) | 4,568.35 s | 125.21 s | **36.5×** (**29.2×** including 31.28 s model packaging); **75% less** compressed source read (431.73 MB / 100,800 strips vs. 1,726.93 MB / 403,200 strips) |
-| **Global 30-arc-second scale & BigTIFF** (`43200×21600`, 933,120,000 cells/product, 768 MiB budget) | — | **687 MiB peak** | Bounded-memory window execution; **4,295,102,920-byte BigTIFF** verified across Java, `rasterio`, and `terra`; 1,000-model stress run at ~207 MiB peak |
+| Batch, 1024 × 1024 crop, inputs ready (8 cores, median of 3 pairs) | 43.12 s | 22.26 s | 1.94× |
+| Batch, full 8400 × 8400 grid, inputs ready (4 cores, 1 pair) | 2,087.58 s | 574.72 s | 3.63× |
+| Same-format MXE, one model replicate on two full grids (1 pair) | 217.90 s | 87.59 s | 2.49× |
+
+Adding the separately timed preparation steps gives first-use estimates of 47.48 s for the baseline and 97.44 s for Turbo on the crop, and 2,293.47 s and 655.21 s on the full grids. The crop estimate includes Turbo v2.0.1's legacy model import. The batch timings include output writing. An independent pixel comparison, timed separately, found identical output values and NoData masks for all 60 GeoTIFFs per pair. File-cache state and TIFF block layouts could differ. [Paired benchmark data and scope](docs/projection-benchmark-data.json)
+
+Historical reports describe the larger ratios from legacy ASC/UInt16 workflow migration and from an eight-core shared job compared with a historical serial baseline. [Single-species migration](docs/performance-matrix.zh-CN.md) · [Four-species historical comparison](docs/performance-bounded.zh-CN.md)
 
 ### 2. Multi-Interface Ecosystem & Desktop Client
 
-- **Desktop Client (`MaxEnt Turbo GUI v2.0.4`)**: Ready-to-use Windows x64 portable package with a bundled OpenJDK 21 runtime and adaptive high-DPI layout. Supports model training, standalone inference, preflight validation, projection concurrency and memory-budget controls, and live progress/log recovery (see [Desktop Guide](docs/DESKTOP.md)).
+- **Windows desktop.** The portable x64 editions bundle OpenJDK 21 and provide model training, standalone inference, preflight, projection resource controls, and progress reporting. [Desktop guide](docs/DESKTOP.md)
 - **JSON / NDJSON CLI** (`bin/maxent` and `bin/maxent.bat`): Provides `preflight`, `matrix-plan`, `matrix-project --progress-events`, `submit`, `status`, `cancel`, `resume`, `artifacts`, plus legacy `density.Project` compatibility (see [CLI Reference](docs/CLI_REFERENCE.md)).
 - **Python SDK (`maxent-matrix`)**: Provides typed requests, streaming NDJSON progress callbacks, and direct `rasterio` integration (see [python/](python/)).
 - **R Package (`maxentturbo`)**: Zero-`rJava` process-isolated interface supporting training, matrix projection, persistent jobs, `sf` occurrence inputs, and native `terra::SpatRaster` interoperability (see [R Package Guide](r/README.md)).
@@ -30,26 +38,45 @@ MaxEnt Turbo preserves the statistical optimization core of Maxent 3.4.4 so trai
 ### 3. Standalone Inference, Reproducibility & Fault Tolerance
 
 - **Standalone Model Inference**: Project archived model bundles or imported legacy MaxEnt outputs directly onto new environmental scenarios without retraining.
-- **Deterministic Random Seeds**: Supports fixed (`randomseedvalue`, default `0` or any integer) or variable random seeds with deterministic, non-overlapping replicate draws across cross-validation, bootstrap, and subsample runs, preserving SHA-256 parity with Maxent 3.4.4 in all upstream deterministic modes.
+- **Deterministic random seeds.** A fixed seed (`randomseedvalue`, default `0`) reproduces the sampling sequence. Cross-validation partitions the data into folds. Bootstrap draws with replacement, and training or test sets from different subsampling replicates can overlap.
 - **Block-Level Checkpoint Resume**: Durable window checkpoints and SHA-256 input seals enable interrupted or power-lost matrix jobs to resume cleanly from the last committed block without recomputing finished work.
 
 ## Quick Start
+
+Download the archive for your environment from [GitHub Releases](https://github.com/foundanotusedname/maxent-turbo/releases).
+
+| Distribution | Runtime | Automated test environments |
+| --- | --- | --- |
+| English and Simplified Chinese desktop ZIPs | Windows x64, OpenJDK 21 included | Desktop startup and package integrity are checked before release |
+| `maxent-turbo-cli-v2.0.5.zip` | Java 8 or later, with Windows and POSIX launchers | Windows and Ubuntu with Java 8 and 21 |
+| Python SDK in the CLI ZIP | Python 3.9 or later, plus Java | Python 3.12 against the CLI on Windows and Ubuntu |
+| R package in the CLI ZIP | R 4.0 or later, plus Java | R against Java 21 on Windows and Ubuntu |
+
+[GitHub Actions results](https://github.com/foundanotusedname/maxent-turbo/actions/workflows/ci.yml)
 
 ### Desktop Release (Windows x64)
 
 Extract the portable Windows x64 release archive and double-click `MaxEnt Turbo.bat` in the root folder. No separate Java installation is required.
 
+### Command line
+
+Extract the CLI ZIP, make Java available on `PATH` or set `JAVA_HOME`, then run from the extracted directory.
+
+```powershell
+.\bin\maxent.bat help
+```
+
+```sh
+sh bin/maxent help
+```
+
 ### Python SDK
 
-```bash
-python -m pip install -e ./python
-```
+From the extracted CLI directory, install with `python -m pip install "./python[rasterio]"`. Pass `bin/maxent-matrix.jar` as `jar_path` to `MatrixProjector` when working from that directory. [Python SDK reference](docs/CLI_REFERENCE.md)
 
 ### R Package (`maxentturbo`)
 
-```r
-install.packages("r", repos = NULL, type = "source")
-```
+Install `jsonlite` and `processx` in R, plus `terra` for raster access. Run `R CMD INSTALL r` from the extracted CLI directory. Pass `bin/maxent-matrix.jar` as `jar_path` to `maxent_client()` when working from that directory. [R package guide](r/README.md)
 
 ### Build from Source
 

@@ -1,6 +1,6 @@
 Package: maxentturbo
 Title: R Interface to the MaxEnt Turbo Species Distribution Modeling Engine
-Version: 2.0.4
+Version: 2.0.5
 Authors@R:
     person(given = "foundanotusedname", role = c("aut", "cre"),
            email = "271935189+foundanotusedname@users.noreply.github.com")

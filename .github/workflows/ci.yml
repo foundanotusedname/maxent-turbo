@@ -9,6 +9,11 @@ on:
 
 jobs:
   java-and-python:
+    defaults:
+      run:
+        shell: bash
+    env:
+      JAVA_TOOL_OPTIONS: "-Xms16m -Xmx512m -XX:+UseSerialGC"
     strategy:
       fail-fast: false
       matrix:
@@ -85,8 +90,50 @@ jobs:
         with:
           name: digest-${{ matrix.os }}-jdk${{ matrix.java }}
           path: build/cross_platform_digest_${{ matrix.os }}_jdk${{ matrix.java }}.json
+          if-no-files-found: error
+
+  compare-prediction-digests:
+    needs: java-and-python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+
+      - name: Compare Windows and Linux prediction digests across both JDKs
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          digests = {}
+          for os in ("ubuntu-latest", "windows-latest"):
+              for java in ("8", "21"):
+                  config = f"{os}-jdk{java}"
+                  report = Path("digests", f"digest-{config}", f"cross_platform_digest_{os}_jdk{java}.json")
+                  data = json.loads(report.read_text(encoding="utf-8"))
+                  digest = data.get("cross_platform_combined_sha256", "")
+                  if data.get("passed") is not True or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                      raise SystemExit(f"Invalid or failed verification report for {config}")
+                  digests[config] = digest
+          for config, digest in digests.items():
+              print(f"{config}: {digest}")
+          if len(set(digests.values())) != 1:
+              raise SystemExit("Prediction digests disagree across the platform matrix")
+          PY
 
   r-sdk:
+    defaults:
+      run:
+        shell: bash
+    env:
+      LC_ALL: ${{ matrix.os == 'windows-latest' && 'en-US.utf8' || 'C.UTF-8' }}
     strategy:
       fail-fast: false
       matrix:

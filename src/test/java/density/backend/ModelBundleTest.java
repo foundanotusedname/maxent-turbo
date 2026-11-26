@@ -42,7 +42,8 @@ public final class ModelBundleTest {
         }
         try { Class.forName("density.backend.ModelBundle"); }
         catch (ClassNotFoundException e) { throw new AssertionError("Portable validated model bundles must exist", e); }
-        Path directory=Files.createTempDirectory(Paths.get("build/backend-foundation"),"contracts-").toAbsolutePath();
+        Path base=Files.createDirectories(Paths.get("build/backend-foundation").toAbsolutePath());
+        Path directory=Files.createTempDirectory(base,"contracts-");
         testPaths(directory);
         testBundles(directory);
         testTraining(directory);

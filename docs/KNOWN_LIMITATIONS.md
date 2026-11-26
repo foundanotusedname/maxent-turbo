@@ -2,13 +2,13 @@
 
 MaxEnt Turbo is intentionally scoped as a **bit-exact, high-throughput, restartable multi-scenario projection engine and workflow suite** built on top of Maxent 3.4.4. To maintain full transparency for scientific users and peer review, the following scope boundaries and inherited upstream behaviors are explicitly documented:
 
-## 1. Model Training Solver Is Not Accelerated
-- MaxEnt Turbo preserves the upstream Maxent 3.4.4 statistical optimization core (`Sequential.java`, `FeaturedSpace.java`, and `Feature*.java`) unchanged so that trained `.lambdas` models remain numerically identical to canonical Maxent 3.4.4.
-- Consequently, single-model training speed is essentially unchanged relative to Maxent 3.4.4. Performance gains apply to raster I/O, projection/inference, multi-species shared-scenario GeoTIFF matrix projection, and workflow orchestration.
+## 1. Training and Projection Evidence
+- MaxEnt Turbo uses the Maxent 3.4.4 statistical solver. Fixed-seed tests compare weights, sample predictions and omission tables for specific SWD and raster configurations. [Seed parity verifier](../scripts/verify_seed_parity.py)
+- The reported speed comparisons start from pre-trained models and measure projection and output writing. A paired comparison of training wall-clock time remains to be run. [Paired projection benchmark data](projection-benchmark-data.json)
 
 ## 2. Seed Reproducibility Boundary vs. Upstream Maxent 3.4.4
-- **Exact parity with upstream Maxent 3.4.4**: In all training modes where upstream Maxent 3.4.4 supports deterministic seeding (`randomseed=false` with default `randomseedvalue=0`), namely single runs (SWD or raster, with or without `randomtestpoints`) and $k$-fold cross-validation (`replicatetype=crossvalidate`), MaxEnt Turbo uses the exact same `java.util.Random(0)` / `java.util.Random(11111)` PRNG streams and produces SHA-256 byte-identical `.lambdas`, `_samplePredictions.csv`, and `_omission.csv` files.
-- **Documented reproducibility extension**: In upstream Maxent 3.4.4, `bootstrap` and `subsample` runs with `replicates > 1` forcibly override `randomseed=false` to `randomseed=true` (`System.currentTimeMillis()`), making repeated runs non-deterministic. MaxEnt Turbo honors `randomseed=false` (with `randomseedvalue=0` or any user integer) across bootstrap and subsample replicates so repeated runs are deterministic while drawing distinct partitions across replicates. Setting `randomseed=true` retains wall-clock randomization.
+- **Tested upstream parity**. With the default fixed seed (`randomseed=false`, `randomseedvalue=0`), the tested SWD and raster cases for single runs, 25% holdout and three-fold cross-validation produced byte-identical `.lambdas`, `_samplePredictions.csv` and `_omission.csv` files.
+- **Repeatable bootstrap and subsampling**. Upstream Maxent 3.4.4 switches to a wall-clock seed for repeated bootstrap and subsampling runs. Turbo honors the fixed seed and draws successive replicates from a reproducible sequence. Bootstrap samples with replacement and subsampling replicates can overlap. Setting `randomseed=true` uses a wall-clock seed.
 
 ## 3. Global Static State in Legacy Training Core
 - Upstream `density.Utils` and `density.Extractor` store run configuration, RNG state, logging streams, and cancellation flags in process-global `static` fields.
