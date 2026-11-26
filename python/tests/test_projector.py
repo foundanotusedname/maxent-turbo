@@ -56,9 +56,12 @@ class MatrixProjectorTest(unittest.TestCase):
         request_path = self.directory / "配置 文件.json"
         source = '{"scenarios": [{"id": "当前"}]}\n'
         request_path.write_text(source, encoding="utf-8")
-        for argument in (str(request_path), request_path):
+        nested = self.directory / "nested"
+        nested.mkdir()
+        alias = nested / ".." / request_path.name
+        for argument in (str(request_path), request_path, alias):
             data = self.projector.run(argument).to_dict()
-            self.assertEqual(Path(data["request_file"]), request_path)
+            self.assertTrue(Path(data["request_file"]).samefile(request_path))
             self.assertEqual(data["request"], json.loads(source))
         self.assertEqual(request_path.read_text(encoding="utf-8"), source)
 
