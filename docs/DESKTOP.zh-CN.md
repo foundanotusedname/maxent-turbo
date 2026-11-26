@@ -32,4 +32,4 @@ outputs/.maxent-jobs/
 py scripts/package_desktop.py --edition zh-CN --flatlaf-jar C:/deps/flatlaf-3.4.1.jar --runtime-zip C:/deps/OpenJDK21U-jre_x64_windows_hotspot.zip --runtime-sha256 <官方SHA256>
 ```
 
-中文版位于 `dist/maxent-turbo-desktop-v2.0.3-windows-x64-zh-CN/`，ZIP 使用同名文件。省略 `--edition` 时同时构建中英文版。可用 `--output-directory` 指定构建暂存目录及解压目录和 ZIP 的存放位置。包内 `MANIFEST.sha256` 记录内容文件的校验值。可选的 `--backend-jar` 接受从当前源码构建的 CLI JAR。
+中文版位于 `dist/maxent-turbo-desktop-v2.0.4-windows-x64-zh-CN/`，ZIP 使用同名文件。省略 `--edition` 时同时构建中英文版。可用 `--output-directory` 指定构建暂存目录及解压目录和 ZIP 的存放位置。包内 `MANIFEST.sha256` 记录内容文件的校验值。可选的 `--backend-jar` 接受从当前源码构建的 CLI JAR。

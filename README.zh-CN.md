@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-**MaxEnt Turbo (v2.0.3)** 基于开源 **Maxent 3.4.4**（Phillips et al., 2006, 2017；MIT 许可证）进行现代高性能重构与增强，提供物种分布模型（SDM）训练、高吞吐多情景 GeoTIFF 矩阵投影、独立模型推理、断点恢复以及桌面客户端、CLI、Python SDK 与 R 接口。*本项目为独立衍生版本，与原版 Maxent 作者无隶属关系。*
+**MaxEnt Turbo (v2.0.4)** 基于开源 **Maxent 3.4.4**（Phillips et al., 2006, 2017；MIT 许可证）进行现代高性能重构与增强，提供物种分布模型（SDM）训练、高吞吐多情景 GeoTIFF 矩阵投影、独立模型推理、断点恢复以及桌面客户端、CLI、Python SDK 与 R 接口。*本项目为独立衍生版本，与原版 Maxent 作者无隶属关系。*
 
 MaxEnt Turbo 完整保留 Maxent 3.4.4 的统计优化核心，确保训练结果与原版数值一致；在此基础上全面重构栅格 I/O、多物种调度、分块检查点恢复、模型归档封装及多语言工作流接口。
 
@@ -22,7 +22,7 @@ MaxEnt Turbo 完整保留 Maxent 3.4.4 的统计优化核心，确保训练结�
 
 ### 2. 多接口生态与开箱即用桌面端
 
-- **现代化桌面端 (`MaxEnt Turbo GUI v2.0.3`)**：Windows x64 便携包内置 OpenJDK 21 运行时并自适应高分屏与屏幕可用区域，集成模型训练、独立模型推理、预检（Preflight）、独立投影并行度与内存预算控制、实时进度监控与日志恢复（见 [桌面端中文文档](docs/DESKTOP.zh-CN.md)）。
+- **现代化桌面端 (`MaxEnt Turbo GUI v2.0.4`)**：Windows x64 便携包内置 OpenJDK 21 运行时并自适应高分屏与屏幕可用区域，集成模型训练、独立模型推理、预检（Preflight）、独立投影并行度与内存预算控制、实时进度监控与日志恢复（见 [桌面端中文文档](docs/DESKTOP.zh-CN.md)）。
 - **JSON / NDJSON CLI**（`bin/maxent` 与 `bin/maxent.bat`）：提供 `preflight`、`matrix-plan`、`matrix-project --progress-events`、`submit`、`status`、`cancel`、`resume`、`artifacts`，并兼容原版 `density.Project`（见 [CLI 与 SDK 接口](docs/CLI_REFERENCE.zh-CN.md)）。
 - **Python SDK (`maxent-matrix`)**：提供类型化请求、流式进度回调以及与 `rasterio` 的直接对接（见 [python/](python/)）。
 - **R 接口 (`maxentturbo`)**：无需 `rJava` 的进程隔离封装，支持模型训练、矩阵投影、持久化作业、`sf` 样点输入以及与 `terra::SpatRaster` 原生互操作（见 [R 接口指南](r/README.md)）。

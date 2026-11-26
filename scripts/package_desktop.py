@@ -16,7 +16,7 @@ from build import ROOT, compile_sources, java_tool
 from package_matrix_release import build_jar, release_files
 
 
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 RELEASES = {language: f"maxent-turbo-desktop-v{VERSION}-windows-x64-{language}"
             for language in ("zh-CN", "en")}
 FLATLAF_NAME = "flatlaf-3.4.1.jar"

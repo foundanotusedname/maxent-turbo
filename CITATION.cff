@@ -2,8 +2,8 @@ cff-version: 1.2.0
 title: "MaxEnt Turbo: Bit-Exact, Shared-Input, Restartable GeoTIFF Matrix Projection Engine for MaxEnt"
 message: "If you use MaxEnt Turbo in your research, please cite both this software and the original Maxent publications (Phillips et al. 2006, 2017)."
 type: software
-version: "2.0.3"
-date-released: "2026-11-25"
+version: "2.0.4"
+date-released: "2026-11-26"
 license: MIT
 repository-code: "https://github.com/foundanotusedname/maxent-turbo"
 authors:

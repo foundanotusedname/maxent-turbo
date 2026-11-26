@@ -32,4 +32,4 @@ Building from source requires Python 3.8+ and JDK 8+. Obtain the official FlatLa
 py scripts/package_desktop.py --edition en --flatlaf-jar C:/deps/flatlaf-3.4.1.jar --runtime-zip C:/deps/OpenJDK21U-jre_x64_windows_hotspot.zip --runtime-sha256 $runtimeSha256
 ```
 
-The command produces `dist/maxent-turbo-desktop-v2.0.3-windows-x64-en/` and `dist/maxent-turbo-desktop-v2.0.3-windows-x64-en.zip`. The build defaults to both language editions when `--edition` is omitted. Set `--output-directory` to stage and write both the unpacked editions and ZIPs to a different directory. The included `MANIFEST.sha256` records checksums of the packaged files. Use `--backend-jar` to supply a CLI JAR built from the current source.
+The command produces `dist/maxent-turbo-desktop-v2.0.4-windows-x64-en/` and `dist/maxent-turbo-desktop-v2.0.4-windows-x64-en.zip`. The build defaults to both language editions when `--edition` is omitted. Set `--output-directory` to stage and write both the unpacked editions and ZIPs to a different directory. The included `MANIFEST.sha256` records checksums of the packaged files. Use `--backend-jar` to supply a CLI JAR built from the current source.

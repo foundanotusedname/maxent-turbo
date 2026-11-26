@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-**MaxEnt Turbo (v2.0.3)** is a high-performance, bit-exact, restartable multi-scenario GeoTIFF matrix projection engine, desktop application, CLI, Python SDK, and R package built as an independent derivative of open-source **Maxent 3.4.4** (Phillips et al., 2006, 2017; MIT License). *MaxEnt Turbo is unaffiliated with the original Maxent authors.*
+**MaxEnt Turbo (v2.0.4)** is a high-performance, bit-exact, restartable multi-scenario GeoTIFF matrix projection engine, desktop application, CLI, Python SDK, and R package built as an independent derivative of open-source **Maxent 3.4.4** (Phillips et al., 2006, 2017; MIT License). *MaxEnt Turbo is unaffiliated with the original Maxent authors.*
 
 MaxEnt Turbo preserves the statistical optimization core of Maxent 3.4.4 so trained models remain numerically identical to canonical Maxent 3.4.4, while re-engineering raster I/O, multi-species projection scheduling, checkpoint recovery, archival packaging, and user workflows.
 
@@ -22,7 +22,7 @@ MaxEnt Turbo preserves the statistical optimization core of Maxent 3.4.4 so trai
 
 ### 2. Multi-Interface Ecosystem & Desktop Client
 
-- **Desktop Client (`MaxEnt Turbo GUI v2.0.3`)**: Ready-to-use Windows x64 portable package with a bundled OpenJDK 21 runtime and adaptive high-DPI layout. Supports model training, standalone inference, preflight validation, projection concurrency and memory-budget controls, and live progress/log recovery (see [Desktop Guide](docs/DESKTOP.md)).
+- **Desktop Client (`MaxEnt Turbo GUI v2.0.4`)**: Ready-to-use Windows x64 portable package with a bundled OpenJDK 21 runtime and adaptive high-DPI layout. Supports model training, standalone inference, preflight validation, projection concurrency and memory-budget controls, and live progress/log recovery (see [Desktop Guide](docs/DESKTOP.md)).
 - **JSON / NDJSON CLI** (`bin/maxent` and `bin/maxent.bat`): Provides `preflight`, `matrix-plan`, `matrix-project --progress-events`, `submit`, `status`, `cancel`, `resume`, `artifacts`, plus legacy `density.Project` compatibility (see [CLI Reference](docs/CLI_REFERENCE.md)).
 - **Python SDK (`maxent-matrix`)**: Provides typed requests, streaming NDJSON progress callbacks, and direct `rasterio` integration (see [python/](python/)).
 - **R Package (`maxentturbo`)**: Zero-`rJava` process-isolated interface supporting training, matrix projection, persistent jobs, `sf` occurrence inputs, and native `terra::SpatRaster` interoperability (see [R Package Guide](r/README.md)).
