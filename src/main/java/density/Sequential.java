@@ -40,7 +40,25 @@ class Sequential {
     {nf.setMinimumFractionDigits(6);}
 
     void reportStatus() {
-	Utils.reportProgress(100*iteration/(double)maxIterations, "Gain is " + nf.format(Math.log(X.bNumPoints()) - oldLoss));
+	if (Utils.isWorkerProgressSuppressed()) return;
+	double frac = maxIterations > 0 ? Math.min(1.0, iteration / (double) maxIterations) : 0.0;
+	int totalRuns = Utils.trainingTotalRuns();
+	int completedRuns = Utils.trainingCompletedRuns();
+	double overall = totalRuns > 1 ? 100.0 * (completedRuns + frac) / totalRuns : 100.0 * frac;
+	Long eta = null;
+	if (totalRuns <= 1) {
+	    double elapsed = (System.currentTimeMillis() - startTime) / 1000.0;
+	    if (iteration >= 5 && elapsed >= 1.0 && maxIterations > iteration)
+		eta = (long) Math.ceil(elapsed * (maxIterations - iteration) / iteration);
+	} else {
+	    long loopStart = Utils.trainingLoopStartedNanos();
+	    double elapsed = loopStart > 0 ? (System.nanoTime() - loopStart) / 1e9 : 0.0;
+	    double doneFrac = (completedRuns + frac) / totalRuns;
+	    if (doneFrac > 0.0 && doneFrac < 1.0 && elapsed >= 1.0)
+		eta = (long) Math.ceil(elapsed * (1.0 - doneFrac) / doneFrac);
+	}
+	String label = (Utils.progressMsg == null ? "" : Utils.progressMsg) + "Gain is " + nf.format(Math.log(X.bNumPoints()) - oldLoss);
+	Utils.reportProgress(label, overall, eta);
     }
     
     void setParallelUpdateFrequency(int i) { parallelUpdateFrequency = i; }

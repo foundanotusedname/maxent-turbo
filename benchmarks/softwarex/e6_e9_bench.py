@@ -202,28 +202,30 @@ def run_e9_fault_injection(
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
-    # Create a deterministic 2048x2048 4-layer GeoTIFF with 16-row strips (128 windows -> 16 checkpoint commits!)
-    h, w = 2048, 2048
+    # Create a deterministic 512x12288 4-layer GeoTIFF (48 output 256-row blocks -> 6 durable checkpoint commits!)
+    h, w = 12288, 512
     rng = np.random.default_rng(9999)
     layer_dir = work / "layers"
     layer_dir.mkdir()
     layers = {}
+    y_grad = np.linspace(0.0, 100.0, h, dtype=np.float32)[:, None]
+    x_grad = np.linspace(-10.0, 10.0, w, dtype=np.float32)[None, :]
     for idx in range(4):
         name = f"bio0{idx + 1}"
         p = layer_dir / f"{name}.tif"
-        arr = rng.uniform(0.0, 100.0, size=(h, w)).astype(np.float32)
+        arr = (0.7 * y_grad + (idx + 1) * x_grad + rng.uniform(-1.0, 1.0, size=(h, w)).astype(np.float32)).astype(np.float32)
         arr[0:64, 0:64] = -9999.0
         with rasterio.open(
             p, "w", driver="GTiff", width=w, height=h, count=1, dtype="float32", nodata=-9999.0,
             crs="EPSG:4326", transform=from_origin(0, 20, 0.01, 0.01),
-            compress="deflate", tiled=False, blockysize=16,
+            compress="deflate", tiled=False, blockysize=64,
         ) as dst:
             dst.write(arr, 1)
         layers[name] = str(p)
 
-    # Create 4 distinct models (so each window has meaningful compute + multi-file checkpoint commits)
+    # Create 2 distinct multi-feature models (fast enough for 30 randomized kill+resume trials across 48 blocks)
     models = []
-    for m_idx in range(4):
+    for m_idx in range(2):
         lf = work / f"sp{m_idx}.lambdas"
         lines = [
             f"bio01, {rng.uniform(-1, 1):.6f}, 0, 100",

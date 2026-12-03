@@ -214,9 +214,9 @@ maxent_options <- function(autofeature = NULL,
 #' Construct a matrix projection scenario
 #'
 #' @param id Scenario identifier.
-#' @param layers Named character vector or list of GeoTIFF or MXE paths, a
-#'   directory containing those files (names come from file stems), or a
-#'   terra SpatRaster with model variable names as layer names.
+#' @param layers Named character vector or list of GeoTIFF, ASC, GRD, BIL, or
+#'   MXE paths, a directory containing those files (names come from file stems),
+#'   or a terra SpatRaster with model variable names as layer names.
 #' @param prior Optional path to a prior raster.
 #' @param epsg Optional EPSG code (`1024..32766`).
 #' @param projected_crs Whether the scenario uses a projected coordinate system.
@@ -225,11 +225,15 @@ maxent_options <- function(autofeature = NULL,
 #' @param raster_directory Optional directory for exporting SpatRaster layers.
 #'   Without it, each layer must already refer to an unmodified single-band
 #'   GeoTIFF. Exported layers are persistent inputs and must be kept for resume.
+#' @param product_ids Optional character vector of product IDs from the
+#'   request's top-level `products` list to emit for this scenario only (for
+#'   example, binary-only outputs for future scenarios). Omitting (`NULL`)
+#'   inherits all top-level products.
 #' @return A scenario specification for [maxent_matrix_request()].
 #' @export
 maxent_scenario <- function(id, layers, prior = NULL, epsg = NULL,
                             projected_crs = NULL, legacy_path = NULL,
-                            raster_directory = NULL) {
+                            raster_directory = NULL, product_ids = NULL) {
   if (inherits(layers, "SpatRaster")) {
     layers <- if (is.null(raster_directory)) {
       maxent_raster_sources(layers)
@@ -242,11 +246,12 @@ maxent_scenario <- function(id, layers, prior = NULL, epsg = NULL,
       stop("Layer directory does not exist (or pass a named vector of raster paths): ",
            layers, call. = FALSE)
     }
-    files <- list.files(layers, pattern = "\\.(tif|tiff|mxe)$",
+    files <- list.files(layers, pattern = "\\.(tif|tiff|mxe|asc|grd|bil)$",
                         full.names = TRUE, ignore.case = TRUE)
     files <- files[!dir.exists(files)]
     if (!length(files)) {
-      stop("Layer directory contains no GeoTIFF or MXE files: ", layers, call. = FALSE)
+      stop("Layer directory contains no supported raster files (GeoTIFF, ASC, GRD, BIL, or MXE): ",
+           layers, call. = FALSE)
     }
     stems <- tools::file_path_sans_ext(basename(files))
     if (anyDuplicated(stems)) {
@@ -261,9 +266,17 @@ maxent_scenario <- function(id, layers, prior = NULL, epsg = NULL,
   if (!is.null(epsg)) epsg <- maxent_check_int(epsg, "epsg", min = 1024, max = 32766)
   if (!is.null(projected_crs)) projected_crs <- maxent_check_bool(projected_crs, "projected_crs")
   if (!is.null(legacy_path)) legacy_path <- maxent_text(legacy_path, "legacy_path")
+  if (!is.null(product_ids)) {
+    if (!is.character(product_ids) || !length(product_ids) || anyNA(product_ids) ||
+        any(!nzchar(trimws(product_ids))) || anyDuplicated(product_ids)) {
+      stop("product_ids must be a nonempty character vector of unique product IDs", call. = FALSE)
+    }
+    product_ids <- as.list(unname(product_ids))
+  }
   maxent_fields(id = maxent_text(id, "id"), layers = paths,
                 prior = maxent_optional_path(prior, "prior"),
-                epsg = epsg, projectedCrs = projected_crs, legacyPath = legacy_path)
+                epsg = epsg, projectedCrs = projected_crs, legacyPath = legacy_path,
+                productIds = product_ids)
 }
 
 #' Construct a matrix model specification
@@ -395,7 +408,8 @@ maxent_product <- function(id, kind = c("continuous", "binary", "clamping"),
 #' @param parallelism Optional number of compute threads (`1..128`).
 #' @param output_scale One of `"cloglog"`, `"logistic"`, `"raw"`, or
 #'   `"cumulative"`.
-#' @param input_verification One of `"blocks"` or `"sha256"`.
+#' @param input_verification One of `"blocks"`, `"sha256"`, or `"none"` (skip
+#'   source raster content hashing and verify metadata only).
 #' @param source_seal_directory Optional directory of reusable input seals.
 #' @param output_layout One of `"scenario-first"` or `"species-first"`.
 #' @param product_directory Optional product root for the species-first layout.
@@ -405,7 +419,7 @@ maxent_product <- function(id, kind = c("continuous", "binary", "clamping"),
 maxent_matrix_request <- function(output_directory, scenarios, models, products,
                                   memory_budget_mib = NULL, parallelism = NULL,
                                   output_scale = c("cloglog", "logistic", "raw", "cumulative"),
-                                  input_verification = c("blocks", "sha256"),
+                                  input_verification = c("blocks", "sha256", "none"),
                                   source_seal_directory = NULL,
                                   output_layout = c("scenario-first", "species-first"),
                                   product_directory = NULL,
@@ -491,6 +505,7 @@ maxent_json_request <- function(request) {
   if (!is.null(request[["scenarios"]])) {
     request$scenarios <- lapply(maxent_specs(request$scenarios, "scenarios"), function(scenario) {
       if (!is.null(scenario[["layers"]])) scenario$layers <- maxent_json_object(scenario$layers, "layers")
+      if (!is.null(scenario[["productIds"]])) scenario$productIds <- as.list(unname(scenario$productIds))
       scenario
     })
   }

@@ -9,11 +9,14 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
+import java.lang.management.ManagementFactory;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,9 +30,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static density.DesktopText.text;
 
@@ -47,6 +53,10 @@ public final class DesktopJobs {
         return DesktopInputs.species(path);
     }
 
+    public List<Map.Entry<String,Integer>> readSpeciesCounts(Path path) throws IOException {
+        return new ArrayList<>(DesktopInputs.speciesCounts(path).entrySet());
+    }
+
     public List<String> readTrainingLayers(Path path) throws IOException {
         return DesktopInputs.trainingLayers(path);
     }
@@ -58,6 +68,9 @@ public final class DesktopJobs {
     public Map<String,Object> train(Map<String,Object> config, Consumer<Map<String,Object>> events) throws Exception {
         return run(events, operation -> {
             Path outputs = path(config, "outputDirectory");
+            Map<String,Object> options = object(config.get("options"));
+            int reps = options.get("replicates") instanceof Number ? ((Number) options.get("replicates")).intValue() : 1;
+            validateOutputConfig(config, false, reps > 1);
             Path run = newRun(outputs);
             Map<String,Object> request = trainingRequest(config, run.resolve("training"));
             Map<String,Object> stored = Json.object(Json.parse(Json.stringify(jsonValues(config))));
@@ -123,18 +136,156 @@ public final class DesktopJobs {
         Operation operation = running.get();
         if (operation == null) return;
         operation.cancelled = true;
-        for (int i = 0; i < 50 && running.get() == operation; i++) {
-            Path job = operation.job;
-            if (job != null && Files.isRegularFile(job.resolve("request.json"))) {
-                JobService.cancel(job);
+        while (running.get() == operation && !operation.forceCancelled) {
+            Process proc = operation.activeProcess;
+            if (operation.activeStateless && proc != null) {
+                destroyProcessTree(proc);
                 return;
+            }
+            Path job = operation.job;
+            if (job != null) {
+                if (writeCancelMarker(job)) return;
             }
             Thread.sleep(100);
         }
     }
 
+    /** Force-terminates the active command/worker process tree after ensuring CANCEL is persisted. */
+    public void forceCancel() throws Exception {
+        Operation operation = running.get();
+        if (operation == null) return;
+        operation.cancelled = true;
+        operation.forceCancelled = true;
+        Path job = operation.job;
+        if (job != null) {
+            try { writeCancelMarker(job); }
+            catch (IOException | RuntimeException ignored) { /* Proceed to terminate hung process tree. */ }
+        }
+        Process proc = operation.activeProcess;
+        if (proc != null) destroyProcessTree(proc);
+        if (job != null) killActiveJobWorker(job);
+        Thread worker = operation.workerThread;
+        if (worker != null) worker.interrupt();
+    }
+
+    private static boolean writeCancelMarker(Path job) throws IOException {
+        if (Files.isRegularFile(job.resolve("request.json"))) {
+            Map<String,Object> state = JobService.cancel(job);
+            Object attempt = state.get("attemptDirectory");
+            if (attempt instanceof String) {
+                Path attemptDir = Paths.get((String) attempt).normalize();
+                if (Files.isDirectory(attemptDir)) {
+                    try {
+                        Files.write(attemptDir.resolve("CANCEL"), new byte[0],
+                                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                    } catch (IOException ignored) { /* Parent job CANCEL is already durable. */ }
+                }
+            }
+            String status = String.valueOf(state.get("status"));
+            return Boolean.TRUE.equals(state.get("cancellationRequested"))
+                    || "completed".equals(status) || "failed".equals(status) || "cancelled".equals(status);
+        }
+        if (Files.isDirectory(job)) {
+            Files.write(job.resolve("CANCEL"), new byte[0],
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        }
+        return false;
+    }
+
+    private static void killActiveJobWorker(Path job) {
+        if (!Files.isRegularFile(job.resolve("request.json"))) return;
+        try {
+            Map<String,Object> status = JobService.status(job);
+            if (!Boolean.TRUE.equals(status.get("workerActive"))) return;
+            long pid = parseWorkerPid(status.get("worker"));
+            if (pid > 0 && pid != selfPid()) killPidTree(pid);
+        } catch (IOException | RuntimeException ignored) {
+            // Worker already exited or status unavailable.
+        }
+    }
+
+    static long parseWorkerPid(Object workerField) {
+        if (!(workerField instanceof String)) return -1L;
+        String text = (String) workerField;
+        int at = text.indexOf('@');
+        String prefix = at > 0 ? text.substring(0, at) : text;
+        try {
+            long pid = Long.parseLong(prefix.trim());
+            return pid > 0 ? pid : -1L;
+        } catch (NumberFormatException invalid) {
+            return -1L;
+        }
+    }
+
+    private static long selfPid() {
+        return parseWorkerPid(ManagementFactory.getRuntimeMXBean().getName());
+    }
+
+    static void destroyProcessTree(Process process) {
+        if (process == null) return;
+        long pid = processPid(process);
+        if (pid > 0 && pid != selfPid()) {
+            killPidTree(pid);
+        }
+        try { process.destroyForcibly(); }
+        catch (RuntimeException ignored) { /* Already exited. */ }
+    }
+
+    private static long processPid(Process process) {
+        try {
+            Method pidMethod = Process.class.getMethod("pid");
+            Object result = pidMethod.invoke(process);
+            return result instanceof Number ? ((Number) result).longValue() : -1L;
+        } catch (Exception unavailable) {
+            return -1L;
+        }
+    }
+
+    private static void killPidTree(long pid) {
+        if (pid <= 0 || pid == selfPid()) return;
+        boolean windows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+        if (windows) {
+            try {
+                Process killer = new ProcessBuilder("taskkill", "/PID", Long.toString(pid), "/T", "/F")
+                        .redirectErrorStream(true).start();
+                try (BufferedReader ignored = reader(killer.getInputStream())) {
+                    while (ignored.readLine() != null) { /* drain */ }
+                } catch (IOException ignored) { /* ignore */ }
+                killer.waitFor(5, TimeUnit.SECONDS);
+                if (killer.isAlive()) killer.destroyForcibly();
+            } catch (Exception ignored) {
+                // Fall through to ProcessHandle reflection below.
+            }
+        }
+        // Cross-platform Java 9+ ProcessHandle tree termination (safe on Java 8 via reflection).
+        try {
+            Class<?> handleClass = Class.forName("java.lang.ProcessHandle");
+            Method ofMethod = handleClass.getMethod("of", long.class);
+            Object optional = ofMethod.invoke(null, pid);
+            Method isPresent = optional.getClass().getMethod("isPresent");
+            if (!Boolean.TRUE.equals(isPresent.invoke(optional))) return;
+            Object root = optional.getClass().getMethod("get").invoke(optional);
+            Method descendantsMethod = handleClass.getMethod("descendants");
+            Method destroyForcibly = handleClass.getMethod("destroyForcibly");
+            Object streamObj = descendantsMethod.invoke(root);
+            if (streamObj instanceof Stream) {
+                List<Object> children = new ArrayList<>();
+                try (Stream<?> stream = (Stream<?>) streamObj) {
+                    stream.forEach(children::add);
+                }
+                Collections.reverse(children);
+                for (Object child : children) {
+                    try { destroyForcibly.invoke(child); } catch (Exception ignored) { /* already gone */ }
+                }
+            }
+            destroyForcibly.invoke(root);
+        } catch (Exception ignored) {
+            // Running on Java 8 or handle already gone.
+        }
+    }
+
     private Map<String,Object> run(Consumer<Map<String,Object>> events, Work action) throws Exception {
-        Operation operation = new Operation(events);
+        Operation operation = new Operation(events, Thread.currentThread());
         if (!running.compareAndSet(null, operation))
             throw new IllegalStateException(text("Another job is already running.", "已有作业正在运行。"));
         try {
@@ -185,8 +336,10 @@ public final class DesktopJobs {
         if (!excludes.isEmpty()) options.put("togglespeciesselected", excludes);
         if (!categorical.isEmpty()) options.put("togglelayertype", categorical);
         options.put("outputformat", config.getOrDefault("outputScale", "cloglog"));
-        return map("samples", samples.toString(), "environment", environment.toString(), "outputDirectory", job.toString(),
-                "options", options, "progressSnapshots", true);
+        Map<String,Object> request = map("samples", samples.toString(), "environment", environment.toString(),
+                "outputDirectory", job.toString(), "options", options, "progressSnapshots", true);
+        if (Boolean.TRUE.equals(config.get("skipInputAudit"))) request.put("skipInputAudit", true);
+        return request;
     }
 
     private Map<String,Object> resumeTraining(Operation operation, Path job) throws Exception {
@@ -196,32 +349,62 @@ public final class DesktopJobs {
         worker.start();
         TrainingPoll poll = new TrainingPoll(job);
         while (!launcher.isDone()) {
+            if (operation.forceCancelled) {
+                launcher.cancel(true);
+                throw new CancellationException(text("Training cancelled.", "训练已取消。"));
+            }
             try { poll.read(JobService.status(job), operation); }
             catch (IOException brieflyUnavailable) { /* The next snapshot is atomic. */ }
-            Thread.sleep(350);
+            try { Thread.sleep(350); }
+            catch (InterruptedException interrupted) {
+                if (operation.cancelled || operation.forceCancelled) {
+                    launcher.cancel(true);
+                    throw new CancellationException(text("Training cancelled.", "训练已取消。"));
+                }
+                throw interrupted;
+            }
         }
-        return launcher.get();
+        try {
+            return launcher.get();
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof Exception) throw (Exception) failure.getCause();
+            throw failure;
+        }
     }
 
     private static Map<String,Object> awaitTraining(Operation operation, Path job) throws Exception {
         TrainingPoll poll = new TrainingPoll(job);
         int inactive = 0;
         while (true) {
+            if (operation.forceCancelled) throw new CancellationException(text("Training cancelled.", "训练已取消。"));
             Map<String,Object> status = JobService.status(job);
             String state = (String) status.get("status");
             poll.read(status, operation);
             switch (state) {
                 case "completed": return Json.read(job.resolve("result.json"));
                 case "cancelled": throw new CancellationException(text("Training cancelled.", "训练已取消。"));
-                case "failed": throw new IOException(text("Training failed: ", "训练失败：")
-                        + status.getOrDefault("error", text("See the job log.", "请查看作业日志。")));
+                case "failed":
+                    if (operation.cancelled) throw new CancellationException(text("Training cancelled.", "训练已取消。"));
+                    throw new IOException(text("Training failed: ", "训练失败：")
+                            + status.getOrDefault("error", text("See the job log.", "请查看作业日志。")));
                 default: break;
             }
-            inactive = Boolean.TRUE.equals(status.get("workerActive")) ? 0 : inactive + 1;
+            boolean workerActive = Boolean.TRUE.equals(status.get("workerActive"));
+            if (operation.cancelled && !workerActive) {
+                Map<String,Object> recheck = JobService.status(job);
+                if ("completed".equals(recheck.get("status"))) return Json.read(job.resolve("result.json"));
+                throw new CancellationException(text("Training cancelled.", "训练已取消。"));
+            }
+            inactive = workerActive ? 0 : inactive + 1;
             if (inactive >= 60)
                 throw new IOException(text("The training process failed to start or stopped responding. Resume from the job folder.",
                         "训练进程未能启动或已停止响应。请从作业目录续跑。"));
-            Thread.sleep(350);
+            try { Thread.sleep(350); }
+            catch (InterruptedException interrupted) {
+                if (operation.cancelled || operation.forceCancelled)
+                    throw new CancellationException(text("Training cancelled.", "训练已取消。"));
+                throw interrupted;
+            }
         }
     }
 
@@ -240,60 +423,130 @@ public final class DesktopJobs {
                 if ("queued".equals(state)) operation.stage(text("Training queued", "训练已排队"));
                 if ("running".equals(state)) operation.stage(text("Training in progress", "正在训练"));
             }
+            tail(job.resolve("audit.log"), operation);
             Object current = status.get("attemptDirectory");
-            if (!(current instanceof String)) return;
-            Path attempt = Paths.get((String) current).normalize();
-            if (!attempt.startsWith(job.resolve("training-attempts"))) return;
-            try {
-                Path snapshot = attempt.resolve("training-progress.json");
-                if (Files.isRegularFile(snapshot)) {
+            Path attempt = current instanceof String ? Paths.get((String) current).normalize() : null;
+            if (attempt != null && !attempt.startsWith(job.resolve("training-attempts"))) attempt = null;
+            Path snapshot = null;
+            if (attempt != null && Files.isRegularFile(attempt.resolve("training-progress.json"))) {
+                snapshot = attempt.resolve("training-progress.json");
+            } else if (Files.isRegularFile(job.resolve("training-progress.json"))) {
+                snapshot = job.resolve("training-progress.json");
+            }
+            if (snapshot != null) {
+                try {
                     Map<String,Object> progress = Json.read(snapshot);
                     String signature = Json.stringify(progress);
                     if (!signature.equals(before)) operation.emit(progress);
                     before = signature;
+                } catch (IOException ignored) {
+                    // Windows can briefly hold the snapshot during an atomic replace.
                 }
-            } catch (IOException ignored) {
-                // Windows can briefly hold the snapshot during an atomic replace.
             }
-            tail(attempt.resolve("training/maxent.log"), operation);
-            tail(attempt.resolve("training-stderr.log"), operation);
+            if (attempt != null) {
+                tail(attempt.resolve("training/maxent.log"), operation);
+                tail(attempt.resolve("training-stderr.log"), operation);
+            }
         }
 
         private void tail(Path file, Operation operation) {
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
-            try (RandomAccessFile input = new RandomAccessFile(file.toFile(), "r")) {
-                long start = Math.min(input.length(), positions.getOrDefault(file, 0L));
-                input.seek(start);
-                for (int count = 0; count < 160; count++) {
-                    long begin = input.getFilePointer();
-                    String line = input.readLine();
-                    if (line == null) break;
-                    long end = input.getFilePointer();
-                    if (end == input.length()) {
-                        input.seek(end - 1);
-                        int last = input.read();
-                        if (last != '\n' && last != '\r') {
-                            input.seek(begin);
-                            break;
-                        }
-                    }
-                    line = new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
-                    if (!line.isEmpty()) operation.emit(map("event", "log", "message", line));
-                }
-                positions.put(file, input.getFilePointer());
-            } catch (IOException ignored) {
-                // Logs can still be read from the job directory.
+            tailLog(file, positions, line -> operation.emit(map("event", "log", "message", line)));
+        }
+    }
+
+    static final long MAX_TAIL_WINDOW_BYTES = 64L * 1024L;
+
+    /**
+     * Reads newly appended log lines without a per-tick line cap. When the unread backlog exceeds
+     * {@link #MAX_TAIL_WINDOW_BYTES}, fast-forwards to the latest window and emits a skip notice so
+     * verbose logs never lag behind or freeze the UI.
+     */
+    static void tailLog(Path file, Map<Path,Long> positions, Consumer<String> onLine) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+        try (RandomAccessFile input = new RandomAccessFile(file.toFile(), "r")) {
+            long length = input.length();
+            long previous = positions.getOrDefault(file, 0L);
+            long pos = previous > length ? 0L : previous;
+            if (pos >= length) {
+                positions.put(file, length);
+                return;
             }
+            long unread = length - pos;
+            boolean skipped = false;
+            long skippedBytes = 0L;
+            if (unread > MAX_TAIL_WINDOW_BYTES) {
+                long target = length - MAX_TAIL_WINDOW_BYTES;
+                skippedBytes = target - pos;
+                pos = target;
+                skipped = true;
+            }
+            int toRead = (int) Math.min(MAX_TAIL_WINDOW_BYTES, length - pos);
+            byte[] buf = new byte[toRead];
+            input.seek(pos);
+            input.readFully(buf);
+            int startOffset = 0;
+            if (skipped) {
+                int nl = -1;
+                for (int i = 0; i < toRead; i++) {
+                    if (buf[i] == '\n') { nl = i; break; }
+                }
+                if (nl >= 0) {
+                    startOffset = nl + 1;
+                    skippedBytes += startOffset;
+                }
+                double skippedKiB = skippedBytes / 1024.0;
+                onLine.accept(String.format(Locale.ROOT,
+                        text("... [skipped %.1f KiB of verbose log backlog to show latest entries] ...",
+                             "... [日志积压过大，已快进跳过 %.1f KiB，以下显示最新日志] ..."),
+                        skippedKiB));
+            }
+            int lastNewline = -1;
+            for (int i = toRead - 1; i >= startOffset; i--) {
+                if (buf[i] == '\n' || buf[i] == '\r') { lastNewline = i; break; }
+            }
+            int endOffset;
+            if (lastNewline >= startOffset) {
+                endOffset = lastNewline + 1;
+            } else if (skipped) {
+                endOffset = toRead;
+            } else {
+                positions.put(file, pos);
+                return;
+            }
+            if (endOffset > startOffset) {
+                String chunk = new String(buf, startOffset, endOffset - startOffset, StandardCharsets.UTF_8);
+                int lineStart = 0;
+                int chunkLen = chunk.length();
+                for (int i = 0; i < chunkLen; i++) {
+                    char c = chunk.charAt(i);
+                    if (c == '\n' || c == '\r') {
+                        if (i > lineStart) onLine.accept(chunk.substring(lineStart, i));
+                        if (c == '\r' && i + 1 < chunkLen && chunk.charAt(i + 1) == '\n') i++;
+                        lineStart = i + 1;
+                    }
+                }
+                if (lineStart < chunkLen) onLine.accept(chunk.substring(lineStart));
+            }
+            positions.put(file, pos + endOffset);
+        } catch (IOException ignored) {
+            // Logs can still be read from the job directory.
         }
     }
 
     private Map<String,Object> afterTraining(Map<String,Object> config, Path run, Map<String,Object> result,
             Operation operation) throws Exception {
+        operation.clearJob();
+        operation.check();
         Path outputs = path(config, "outputDirectory");
+        List<?> rawModels = items(result.get("models"));
+        int total = rawModels.size();
+        long publishStart = System.nanoTime();
+        long[] lastReport = {0L};
         operation.stage(text("Publishing trained models", "正在发布训练后的模型"));
+        emitStageProgress(operation, text("Publishing models", "正在发布模型"), 0, total, publishStart, lastReport);
         List<Map<String,Object>> models = new ArrayList<>();
         Set<String> ids = new LinkedHashSet<>();
-        for (Object item : items(result.get("models"))) {
+        for (Object item : rawModels) {
             operation.check();
             Map<String,Object> model = Json.object(item);
             String species = (String) model.get("id");
@@ -302,7 +555,8 @@ public final class DesktopJobs {
                 throw new IOException(text("Multiple training species map to the same output folder: ",
                         "多个训练物种对应同一输出目录：") + species);
             Path published = DesktopModels.publish(path(model, "directory"), outputs, species, (String) model.get("packageId"));
-            models.add(DesktopModels.archive(published));
+            models.add(DesktopModels.archivePublished(published));
+            emitStageProgress(operation, text("Publishing models", "正在发布模型"), models.size(), total, publishStart, lastReport);
         }
         if (models.isEmpty()) throw new IOException(text("Training produced no models to publish.", "训练未生成可发布的模型。"));
         if (items(config.get("scenarios")).isEmpty())
@@ -319,7 +573,23 @@ public final class DesktopJobs {
         return projection;
     }
 
+    private static void emitStageProgress(Operation operation, String label, int done, int total,
+            long startNanos, long[] lastReport) {
+        if (total <= 0) return;
+        long now = System.nanoTime();
+        if (done > 0 && done < total && now - lastReport[0] < 100_000_000L) return;
+        lastReport[0] = now;
+        double elapsed = Math.max(1e-6, (now - startNanos) / 1e9);
+        Long eta = done >= total ? Long.valueOf(0L)
+                : (done > 0 && elapsed >= 0.3 ? Long.valueOf((long) Math.ceil((total - done) * elapsed / done)) : null);
+        operation.emit(map("event", "progress", "scope", "stage",
+                "message", label + " (" + done + "/" + total + ")",
+                "percent", 100.0 * done / total,
+                "eta_seconds", eta));
+    }
+
     private List<Map<String,Object>> importModels(Map<String,Object> config, Path run, Operation operation) throws Exception {
+        operation.clearJob();
         List<Map<String,Object>> models = new ArrayList<>();
         Set<String> ids = new LinkedHashSet<>();
         for (Object item : items(config.get("models"))) {
@@ -354,7 +624,60 @@ public final class DesktopJobs {
         return models;
     }
 
-    private static Map<String,Object> projectionRequest(Map<String,Object> config, List<Map<String,Object>> packages,
+    static String normalizeGlobalMode(Object value) {
+        String mode = value == null ? DesktopTables.Scenarios.MODE_BOTH : String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+        if (DesktopTables.Scenarios.MODE_CONTINUOUS.equals(mode) || DesktopTables.Scenarios.MODE_BINARY.equals(mode)
+                || DesktopTables.Scenarios.MODE_BOTH.equals(mode)) return mode;
+        throw new IllegalArgumentException(text("Unknown global output mode: ", "未知的全局输出模式：") + value);
+    }
+
+    static String resolveScenarioMode(Object value, String globalMode) {
+        if (value == null) return globalMode;
+        String mode = String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+        if (mode.isEmpty() || DesktopTables.Scenarios.MODE_GLOBAL.equals(mode)) return globalMode;
+        if (DesktopTables.Scenarios.MODE_CONTINUOUS.equals(mode) || DesktopTables.Scenarios.MODE_BINARY.equals(mode)
+                || DesktopTables.Scenarios.MODE_BOTH.equals(mode)) return mode;
+        throw new IllegalArgumentException(text("Unknown scenario output mode: ", "未知的情景输出模式：") + value);
+    }
+
+    static void validateOutputConfig(Map<String,Object> config, boolean requireScenario, boolean replicated) {
+        List<?> scenarios = items(config.get("scenarios"));
+        if (scenarios.isEmpty()) {
+            if (requireScenario) {
+                throw new IllegalArgumentException(text("Enable or add at least one projection scenario.",
+                        "请至少添加并勾选一个预测/推理情景。"));
+            }
+            return;
+        }
+        String globalMode = normalizeGlobalMode(config.get("outputMode"));
+        boolean wantMean = !Boolean.FALSE.equals(config.get("exportMean"));
+        boolean wantStd = !Boolean.FALSE.equals(config.get("exportStddev"));
+        boolean wantClamp = Boolean.TRUE.equals(config.get("clampingProduct"));
+        boolean hasContinuous = wantMean || wantClamp || (wantStd && replicated);
+        boolean hasBinary = !items(config.get("thresholds")).isEmpty() || config.containsKey("customThreshold");
+        boolean anyBinary = false;
+        boolean anyContinuous = false;
+        for (Object item : scenarios) {
+            Map<String,Object> scene = Json.object(item);
+            String effective = resolveScenarioMode(scene.get("outputMode"), globalMode);
+            if (DesktopTables.Scenarios.MODE_BINARY.equals(effective) || DesktopTables.Scenarios.MODE_BOTH.equals(effective))
+                anyBinary = true;
+            if (DesktopTables.Scenarios.MODE_CONTINUOUS.equals(effective) || DesktopTables.Scenarios.MODE_BOTH.equals(effective))
+                anyContinuous = true;
+        }
+        if (anyBinary && !hasBinary) {
+            throw new IllegalArgumentException(text(
+                    "At least one enabled scenario outputs binary maps. Select at least one threshold rule or enter a custom threshold.",
+                    "已勾选的推理情景包含二值化输出，请至少选择一个二值化阈值规则或填写自定义阈值。"));
+        }
+        if (anyContinuous && !hasContinuous) {
+            throw new IllegalArgumentException(text(
+                    "Continuous output requires mean.tif, stddev.tif (with replicates > 1), or clamping.tif; otherwise choose 'Binary only'.",
+                    "包含连续图输出的情景请至少勾选 mean.tif、stddev.tif（多折时）或 clamping.tif，否则请切换为「仅二值」模式。"));
+        }
+    }
+
+    static Map<String,Object> projectionRequest(Map<String,Object> config, List<Map<String,Object>> packages,
             Path job) throws IOException {
         if (packages.isEmpty()) throw new IllegalArgumentException(text("Select at least one model.", "请至少选择一个模型。"));
         String scale = (String) config.getOrDefault("outputScale", "cloglog");
@@ -372,10 +695,23 @@ public final class DesktopJobs {
             models.add(map("id", pkg.get("id"), "package", path(pkg, "path").toString(),
                     "predictionOptions", object(config.get("predictionOptions"))));
         }
+        validateOutputConfig(config, true, replicated);
+
+        String globalMode = normalizeGlobalMode(config.get("outputMode"));
+        boolean wantMean = !Boolean.FALSE.equals(config.get("exportMean"));
+        boolean wantStd = !Boolean.FALSE.equals(config.get("exportStddev"));
+        boolean wantClamp = Boolean.TRUE.equals(config.get("clampingProduct"));
+
         Map<String,Path> shared = staticLayers(config);
-        List<Object> scenes = new ArrayList<>();
+        List<Map<String,Object>> sceneTargets = new ArrayList<>();
+        List<String> sceneModes = new ArrayList<>();
+        boolean anyContinuous = false;
+        boolean anyBinary = false;
         for (Object value : items(config.get("scenarios"))) {
             Map<String,Object> scene = Json.object(value);
+            String effectiveMode = resolveScenarioMode(scene.get("outputMode"), globalMode);
+            if (!DesktopTables.Scenarios.MODE_BINARY.equals(effectiveMode)) anyContinuous = true;
+            if (!DesktopTables.Scenarios.MODE_CONTINUOUS.equals(effectiveMode)) anyBinary = true;
             Path directory = path(scene, "directory");
             Map<String,Path> dynamic = DesktopInputs.projectionRasters(directory);
             Map<String,Object> layers = new LinkedHashMap<>();
@@ -391,33 +727,87 @@ public final class DesktopJobs {
             Map<String,Object> target = map("id", scene.get("id"), "layers", layers);
             if (scene.containsKey("epsg")) target.put("epsg", scene.get("epsg"));
             if (scene.containsKey("projectedCrs")) target.put("projectedCrs", scene.get("projectedCrs"));
+            sceneTargets.add(target);
+            sceneModes.add(effectiveMode);
+        }
+
+        List<Object> products = new ArrayList<>();
+        List<String> continuousIds = new ArrayList<>();
+        List<String> binaryIds = new ArrayList<>();
+        List<String> allProductIds = new ArrayList<>();
+        if (anyContinuous) {
+            if (wantMean) {
+                products.add(map("id", "mean", "kind", "continuous", "statistic", "mean"));
+                continuousIds.add("mean");
+                allProductIds.add("mean");
+            }
+            if (wantStd && replicated) {
+                products.add(map("id", "stddev", "kind", "continuous", "statistic", "std"));
+                continuousIds.add("stddev");
+                allProductIds.add("stddev");
+            }
+            if (wantClamp) {
+                products.add(map("id", "clamping", "kind", "clamping", "statistic", "mean"));
+                continuousIds.add("clamping");
+                allProductIds.add("clamping");
+            }
+        }
+        if (anyBinary) {
+            for (Object rule : items(config.get("thresholds"))) {
+                String normalized = DesktopModels.RULES.get(rule);
+                if (normalized == null)
+                    throw new IllegalArgumentException(text("Unknown binary threshold rule: ", "未知的二值化阈值规则：") + rule);
+                for (Map<String,Object> pkg : packages) {
+                    if (!items(object(pkg.get("thresholds")).get(scale)).contains(rule))
+                        throw new IOException(String.format(Locale.ROOT, text(
+                                "Model '%s' lacks the %s threshold for the %s output scale.",
+                                "模型「%1$s」缺少 %3$s 输出尺度对应的 %2$s 阈值。"), pkg.get("label"), rule, scale));
+                }
+                String id = "binary_" + rule;
+                products.add(map("id", id, "kind", "binary", "statistic", "mean", "threshold", normalized));
+                binaryIds.add(id);
+                allProductIds.add(id);
+            }
+            if (config.containsKey("customThreshold")) {
+                products.add(map("id", "binary_custom", "kind", "binary", "statistic", "mean",
+                        "threshold", config.get("customThreshold")));
+                binaryIds.add("binary_custom");
+                allProductIds.add("binary_custom");
+            }
+        }
+        if (products.isEmpty()) {
+            throw new IllegalArgumentException(text(
+                    "No raster products are enabled for the selected scenarios.",
+                    "所选情景未启用任何输出栅格产物。"));
+        }
+
+        List<Object> scenes = new ArrayList<>(sceneTargets.size());
+        for (int i = 0; i < sceneTargets.size(); i++) {
+            Map<String,Object> target = sceneTargets.get(i);
+            String mode = sceneModes.get(i);
+            List<String> sceneProductIds = new ArrayList<>();
+            if (DesktopTables.Scenarios.MODE_BOTH.equals(mode)) {
+                sceneProductIds.addAll(continuousIds);
+                sceneProductIds.addAll(binaryIds);
+            } else if (DesktopTables.Scenarios.MODE_CONTINUOUS.equals(mode)) {
+                sceneProductIds.addAll(continuousIds);
+            } else {
+                sceneProductIds.addAll(binaryIds);
+            }
+            if (sceneProductIds.isEmpty()) {
+                throw new IllegalArgumentException(text(
+                        "Scenario has no enabled output products: ", "情景未启用任何输出产物：") + target.get("id"));
+            }
+            if (!sceneProductIds.equals(allProductIds)) {
+                target.put("productIds", sceneProductIds);
+            }
             scenes.add(target);
         }
-        if (scenes.isEmpty()) throw new IllegalArgumentException(text("Add at least one projection scenario.", "请至少添加一个投影情景。"));
-        List<Object> products = new ArrayList<>();
-        products.add(map("id", "mean", "kind", "continuous", "statistic", "mean"));
-        if (replicated) products.add(map("id", "stddev", "kind", "continuous", "statistic", "std"));
-        if (Boolean.TRUE.equals(config.get("clampingProduct")))
-            products.add(map("id", "clamping", "kind", "clamping", "statistic", "mean"));
-        for (Object rule : items(config.get("thresholds"))) {
-            String normalized = DesktopModels.RULES.get(rule);
-            if (normalized == null)
-                throw new IllegalArgumentException(text("Unknown binary threshold rule: ", "未知的二值化阈值规则：") + rule);
-            for (Map<String,Object> pkg : packages) {
-                if (!items(object(pkg.get("thresholds")).get(scale)).contains(rule))
-                    throw new IOException(String.format(Locale.ROOT, text(
-                            "Model '%s' lacks the %s threshold for the %s output scale.",
-                            "模型「%1$s」缺少 %3$s 输出尺度对应的 %2$s 阈值。"), pkg.get("label"), rule, scale));
-            }
-            products.add(map("id", "binary_" + rule, "kind", "binary", "statistic", "mean", "threshold", normalized));
-        }
-        if (config.containsKey("customThreshold"))
-            products.add(map("id", "binary_custom", "kind", "binary", "statistic", "mean",
-                    "threshold", config.get("customThreshold")));
         return map("schemaVersion", 1, "outputLayout", "species-first",
                 "productDirectory", path(config, "outputDirectory").toString(), "outputDirectory", job.toString(),
                 "scenarios", scenes, "models", models, "products", products, "outputScale", scale,
-                "parallelism", config.getOrDefault("parallelism", 1), "memoryBudgetMiB", config.getOrDefault("memoryBudgetMiB", 768));
+                "parallelism", config.getOrDefault("parallelism", 1), "memoryBudgetMiB", config.getOrDefault("memoryBudgetMiB", 768),
+                "inputVerification", config.getOrDefault("inputVerification", "blocks"));
     }
 
     private static Map<String,Path> staticLayers(Map<String,Object> config) throws IOException {
@@ -434,10 +824,10 @@ public final class DesktopJobs {
             String name = (String) layer.get("name");
             if (assigned.containsKey(name)) continue;
             Path raster = source.get(name);
-            if (raster == null || !raster.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".mxe"))
+            if (raster == null)
                 throw new IOException(String.format(Locale.ROOT, text(
-                        "Shared layer '%s' needs a compatible raster. Add a GeoTIFF or MXE with the same name to the shared layers folder.",
-                        "共享图层「%s」需要兼容的栅格。请将同名 GeoTIFF 或 MXE 文件添加到共享图层目录。"), name));
+                        "Shared layer '%s' was not found in the training or static layer folder.",
+                        "在训练目录或静态层目录中未找到共享图层「%s」。"), name));
             result.put(name, raster);
         }
         return result;
@@ -458,6 +848,8 @@ public final class DesktopJobs {
     }
 
     private Map<String,Object> check(Map<String,Object> request, Path run, Operation operation) throws Exception {
+        operation.clearJob();
+        operation.check();
         operation.stage(text("Checking rasters, models, and resources", "正在检查栅格、模型和计算资源"));
         Path file = requestFile(run, "projection-preflight", request);
         return command(operation, false, "preflight", file.toString());
@@ -465,15 +857,18 @@ public final class DesktopJobs {
 
     private Map<String,Object> command(Operation operation, boolean streaming, String name, String argument) throws Exception {
         operation.check();
+        boolean stateless = "preflight".equals(name) || "model-import".equals(name);
         String executable = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows") ? "java.exe" : "java";
         Path java = Paths.get(System.getProperty("java.home"), "bin", executable);
         Locale display = Locale.getDefault(Locale.Category.DISPLAY);
         List<String> arguments = new ArrayList<>(Arrays.asList(java.toString(), "-Djava.awt.headless=true",
                 "-Dfile.encoding=UTF-8", "-Duser.language=" + display.getLanguage(), "-Duser.country=" + display.getCountry(),
+                "-Ddensity.backend.stageEvents=true",
                 JvmArguments.JVM_OPTION, "-jar", backendJar.getFileName().toString(),
                 JvmArguments.encode(name), JvmArguments.encode(argument)));
         if (streaming) arguments.add(JvmArguments.encode("--progress-events"));
         Process process = new ProcessBuilder(arguments).directory(backendJar.getParent().toFile()).start();
+        operation.attachProcess(process, stateless);
         Deque<String> stderr = new ArrayDeque<>();
         Thread errors = new Thread(() -> drainErrors(process, operation, stderr), "maxent-cli-stderr");
         errors.setDaemon(true);
@@ -483,15 +878,31 @@ public final class DesktopJobs {
             try (BufferedReader output = reader(process.getInputStream())) {
                 String line;
                 while ((line = output.readLine()) != null) {
+                    if (operation.cancelled && (stateless || operation.forceCancelled)) {
+                        destroyProcessTree(process);
+                        break;
+                    }
                     if (line.trim().isEmpty()) continue;
                     Map<String,Object> row = Json.object(Json.parse(line));
                     if (row.containsKey("event")) operation.emit(row);
                     else envelope = row;
                 }
+            } catch (IOException streamClosed) {
+                if (operation.cancelled || operation.forceCancelled)
+                    throw new CancellationException(text("Job cancelled.", "作业已取消。"));
+                throw streamClosed;
             }
-            int exit = process.waitFor();
-            errors.join();
-            if (exit == 3 || operation.cancelled) throw new CancellationException(text("Job cancelled.", "作业已取消。"));
+            int exit;
+            try {
+                exit = process.waitFor();
+            } catch (InterruptedException interrupted) {
+                if (operation.cancelled || operation.forceCancelled)
+                    throw new CancellationException(text("Job cancelled.", "作业已取消。"));
+                throw interrupted;
+            }
+            errors.join(2000);
+            if (exit == 3 || operation.cancelled || operation.forceCancelled)
+                throw new CancellationException(text("Job cancelled.", "作业已取消。"));
             if (envelope == null) throw new IOException(text("The engine returned no result.", "计算引擎未返回结果。")
                     + "\n" + String.join("\n", stderr));
             Object result = envelope.get("result");
@@ -500,12 +911,13 @@ public final class DesktopJobs {
             Map<String,Object> error = object(envelope.get("error"));
             throw new IOException(String.valueOf(error.getOrDefault("message", text("Engine exit code ", "计算引擎退出代码 ") + exit)));
         } finally {
+            operation.detachProcess(process);
+            if (!stateless && (operation.cancelled || operation.forceCancelled) && operation.job != null) {
+                try { writeCancelMarker(operation.job); }
+                catch (IOException | RuntimeException ignored) { /* Best-effort durable cancel marker. */ }
+            }
             if (process.isAlive()) {
-                if (operation.job != null && Files.isRegularFile(operation.job.resolve("request.json"))) {
-                    try { JobService.cancel(operation.job); }
-                    catch (IOException | RuntimeException ignored) { /* The command still must close. */ }
-                }
-                process.destroy();
+                destroyProcessTree(process);
             }
         }
     }
@@ -577,8 +989,8 @@ public final class DesktopJobs {
         switch (code) {
             case "MISSING_VARIABLE":
                 return String.format(Locale.ROOT, text(
-                        "Scenario '%1$s' is missing required variable '%2$s'.\nPlace a matching GeoTIFF or MXE raster named '%2$s' in that scenario folder or in the Static layer folder.",
-                        "情景「%1$s」缺少必需变量「%2$s」。\n请在该情景目录或「静态层目录」中放入同名的 GeoTIFF 或 MXE 栅格。"), scenario, layer);
+                        "Scenario '%1$s' is missing required variable '%2$s'.\nPlace a matching GeoTIFF, ASC, GRD, BIL, or MXE raster named '%2$s' in that scenario folder or in the Static layer folder.",
+                        "情景「%1$s」缺少必需变量「%2$s」。\n请在该情景目录或「静态层目录」中放入同名的 GeoTIFF、ASC、GRD、BIL 或 MXE 栅格。"), scenario, layer);
             case "GRID_MISMATCH":
                 return String.format(Locale.ROOT, text(
                         "Scenario '%1$s' layer '%2$s' does not align with reference layer '%3$s' (%4$s).\nReproject, resample, and snap '%2$s' to the exact CRS, resolution, dimensions, and bounds of '%3$s'.",
@@ -586,8 +998,8 @@ public final class DesktopJobs {
                         scenario, layer, diagnostic.get("referenceLayer"), diagnostic.get("differences"));
             case "LAYER_UNREADABLE":
                 return String.format(Locale.ROOT, text(
-                        "Scenario '%1$s' layer '%2$s' could not be read: %3$s\nVerify that the file is a valid single-band GeoTIFF or MXE and specify CRS via 'Set CRS' if missing.",
-                        "情景「%1$s」中的图层「%2$s」无法读取：%3$s\n请确认该文件是有效的单波段 GeoTIFF 或 MXE 栅格；若 MXE 缺少坐标参考系，可通过「设置 CRS」补充。"),
+                        "Scenario '%1$s' layer '%2$s' could not be read: %3$s\nVerify that the file is a valid single-band GeoTIFF, ASC, GRD, BIL, or MXE raster and specify CRS via 'Set CRS' if missing.",
+                        "情景「%1$s」中的图层「%2$s」无法读取：%3$s\n请确认该文件是有效的单波段 GeoTIFF、ASC、GRD、BIL 或 MXE 栅格；若缺少坐标参考系，可通过「设置 CRS」补充。"),
                         scenario, layer, rawMessage);
             case "MEMORY_BUDGET":
                 return text(
@@ -613,19 +1025,42 @@ public final class DesktopJobs {
 
     private static final class Operation {
         final Consumer<Map<String,Object>> events;
+        final Thread workerThread;
         volatile Path job;
+        volatile Process activeProcess;
+        volatile boolean activeStateless;
         volatile boolean cancelled;
+        volatile boolean forceCancelled;
 
-        Operation(Consumer<Map<String,Object>> events) { this.events = events; }
+        Operation(Consumer<Map<String,Object>> events, Thread workerThread) {
+            this.events = events;
+            this.workerThread = workerThread;
+        }
         void emit(Map<String,Object> event) { if (events != null) events.accept(event); }
         void stage(String message) { emit(map("event", "stage", "message", message)); }
+        void clearJob() {
+            job = null;
+        }
         void job(Path path) {
             check();
             job = path;
             emit(map("event", "job", "jobDirectory", path.toString()));
         }
+        void attachProcess(Process process, boolean stateless) {
+            this.activeStateless = stateless;
+            this.activeProcess = process;
+            if ((cancelled && stateless) || forceCancelled) {
+                destroyProcessTree(process);
+            }
+        }
+        void detachProcess(Process process) {
+            if (this.activeProcess == process) {
+                this.activeProcess = null;
+                this.activeStateless = false;
+            }
+        }
         void check() {
-            if (cancelled) throw new CancellationException(text("Job cancelled.", "作业已取消。"));
+            if (cancelled || forceCancelled) throw new CancellationException(text("Job cancelled.", "作业已取消。"));
         }
     }
 }

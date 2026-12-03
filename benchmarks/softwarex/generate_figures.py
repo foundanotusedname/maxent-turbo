@@ -66,9 +66,9 @@ def plot_fig1_ablation_and_cross_impl(e2: dict | None, e1a: dict | None, out_dir
         ax.invert_yaxis()
         ax.set_xlabel("Median Wall-Clock Time (s)")
         ax.set_title("(a) Stepwise Ablation Ladder (8400x8400, 12 layers)")
-        for bar, val in zip(bars, meds):
-            ax.text(val + max(meds) * 0.015, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}s", va="center", fontsize=8)
-        ax.set_xlim(0, max(meds) * 1.18)
+        for bar, val, err in zip(bars, meds, iqrs):
+            ax.text(val + err + max(meds) * 0.02, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}s", va="center", fontsize=8)
+        ax.set_xlim(0, max(m + e for m, e in zip(meds, iqrs)) * 1.18)
         ax.grid(axis="x", linestyle="--", alpha=0.35)
 
     if e1a and "e1a_projection" in e1a:
@@ -76,13 +76,16 @@ def plot_fig1_ablation_and_cross_impl(e2: dict | None, e1a: dict | None, out_dir
         sp_list = e1a["e1a_projection"]["species_results"]
         sp = sp_list[0]
         engines = [
-            ("Official 3.4.4\n(MXE+agg)", sp["official_maxent_344"]["total_from_mxe_seconds"], sp["official_maxent_344"]["peak_rss_mib"], "#8c8c8c"),
-            ("Python\nrasterio+NumPy", sp["python_rasterio_numpy"]["wall_seconds"]["median"], sp["python_rasterio_numpy"]["peak_rss_mib"]["median"], "#72b7b2"),
+            ("Official\n3.4.4", sp["official_maxent_344"]["total_from_mxe_seconds"], sp["official_maxent_344"]["peak_rss_mib"], "#8c8c8c"),
         ]
         if sp["r_terra_predict"].get("status") != "skipped":
-            engines.append(("R\nterra::predict", sp["r_terra_predict"]["wall_seconds"]["median"], sp["r_terra_predict"]["peak_rss_mib"]["median"], "#f58518"))
+            engines.append(("R terra\n(1T)", sp["r_terra_predict"]["wall_seconds"]["median"], sp["r_terra_predict"]["peak_rss_mib"]["median"], "#f58518"))
+        engines.append(("Py+GDAL\n(1T)", sp["python_rasterio_numpy"]["wall_seconds"]["median"], sp["python_rasterio_numpy"]["peak_rss_mib"]["median"], "#72b7b2"))
+        if "python_rasterio_numpy_mt" in sp:
+            pm = sp["python_rasterio_numpy_mt"]
+            engines.append((f"Py+GDAL\n({pm.get('workers', 8)}T)", pm["wall_seconds"]["median"], pm["peak_rss_mib"]["median"], "#54a24b"))
         for k, td in sorted(sp["maxent_turbo"].items()):
-            engines.append((f"MaxEnt Turbo\n(GeoTIFF {k})", td["wall_seconds"]["median"], td["peak_rss_mib"]["median"], "#e45756"))
+            engines.append((f"Turbo\n({k[1:]}T)", td["wall_seconds"]["median"], td["peak_rss_mib"]["median"], "#e45756"))
 
         x = np.arange(len(engines))
         walls = [e[1] for e in engines]

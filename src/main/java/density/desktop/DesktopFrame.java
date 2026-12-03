@@ -20,6 +20,7 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,7 @@ import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
@@ -78,7 +80,9 @@ public final class DesktopFrame extends JFrame {
             JFileChooser.FILES_AND_DIRECTORIES, text("Model folder or MaxEnt weights", "模型目录或 MaxEnt 权重文件"), "lambdas");
     private final DesktopForms.PathField inferenceStatic = new DesktopForms.PathField(text("Static layer folder", "静态层目录"),
             JFileChooser.DIRECTORIES_ONLY, "");
-    private final DesktopTables.Selection<String> species = new DesktopTables.Selection<>(text("Species", "物种"), name -> name, null, name -> true);
+    private final DesktopTables.Selection<Map.Entry<String,Integer>> species = new DesktopTables.Selection<>(
+            text("Species", "物种"), text("Points", "点位数量"),
+            Map.Entry::getKey, entry -> String.valueOf(entry.getValue()), entry -> true);
     private final DesktopTables.Selection<Map<String,Object>> models = new DesktopTables.Selection<>(text("Species model", "物种模型"),
             model -> String.valueOf(model.get("label")), DesktopFrame::describeModel, model -> Boolean.TRUE.equals(model.get("ready")));
     private final DesktopTables.Layers layers = new DesktopTables.Layers();
@@ -87,7 +91,6 @@ public final class DesktopFrame extends JFrame {
     private final JCheckBox inferExtrapolate = new JCheckBox(text("Extrapolate", "允许外推 (Extrapolate)"), true);
     private final JCheckBox inferClamp = new JCheckBox(text("Apply clamping", "启用钳制 (Clamping)"), true);
     private final JCheckBox inferFade = new JCheckBox(text("Fade by clamping", "按钳制差值衰减预测 (Fade by Clamping)"));
-    private final JCheckBox inferClampRaster = new JCheckBox(text("Export clamping difference raster", "导出钳制差值栅格 (Clamping Difference Raster)"));
     private final JButton train = new JButton(text("Run training", "开始训练"));
     private final JButton infer = new JButton(text("Run inference", "开始推理"));
     private final JButton preflight = new JButton(text("Preflight", "预检"));
@@ -102,12 +105,20 @@ public final class DesktopFrame extends JFrame {
     private Path resultFolder;
     private boolean busy;
     private boolean closeWhenDone;
+    private boolean cancelRequested;
+    private boolean forceKillMode;
+    private Timer cancelEscalationTimer;
 
     public DesktopFrame(DesktopJobs jobs) {
         super(DesktopMain.title(), startupDisplay());
         this.jobs = jobs;
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         fitToDisplay();
+        species.setDetailWidth(85, 115, SwingConstants.TRAILING);
+        Dimension etaSize = new JLabel("00:00:00").getPreferredSize();
+        eta.setMinimumSize(etaSize);
+        eta.setPreferredSize(new Dimension(Math.max(etaSize.width + 6, 72), etaSize.height));
+        eta.setHorizontalAlignment(SwingConstants.TRAILING);
         getContentPane().add(header(), BorderLayout.NORTH);
         workspaces.add(training(), "train");
         workspaces.add(inference(), "infer");
@@ -118,8 +129,17 @@ public final class DesktopFrame extends JFrame {
         updateRules();
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
-                if (!busy) dispose();
-                else if (JOptionPane.showConfirmDialog(DesktopFrame.this,
+                if (!busy) {
+                    dispose();
+                } else if (cancelRequested) {
+                    if (JOptionPane.showConfirmDialog(DesktopFrame.this,
+                            text("The job is still stopping. Force terminate the background process tree and close now?",
+                                    "作业仍在停止中。是否强制终止后台进程树并立即关闭？"),
+                            text("Force Close MaxEnt Turbo", "强制关闭 MaxEnt Turbo"), JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                        closeWhenDone = true;
+                        forceCancelJob();
+                    }
+                } else if (JOptionPane.showConfirmDialog(DesktopFrame.this,
                         text("Cancel the current job and close the application?", "取消当前作业并关闭应用程序？"),
                         text("Close MaxEnt Turbo", "关闭 MaxEnt Turbo"), JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
                     closeWhenDone = true;
@@ -188,7 +208,7 @@ public final class DesktopFrame extends JFrame {
         JLabel speciesStatus = new JLabel(text("Select a sample CSV.", "请选择样点 CSV。"));
         DesktopForms.add(presence, speciesStatus);
         DesktopForms.add(presence, species.view(420));
-        bindDiscovery(samples, jobs::readSpecies, species::replace, speciesStatus);
+        bindDiscovery(samples, jobs::readSpeciesCounts, species::replace, speciesStatus);
 
         JPanel environmental = section(text("Environmental Layers and Scenarios", "环境图层与预测情景"));
         DesktopForms.add(environmental, labeled(text("Training environment", "训练环境"), environment,
@@ -201,11 +221,12 @@ public final class DesktopFrame extends JFrame {
                 text("Categorical variables are modeled by their classes. Variables are continuous by default.",
                         "分类变量按类别建模，默认按连续变量处理。双击类型单元格可切换。"), true));
         DesktopForms.add(environmental, labeled(text("Static layer folder (optional)", "静态层目录（可选）"), trainingStatic,
-                text("Put shared GeoTIFF or MXE rasters (such as elevation or soil) in this folder. All projection scenarios will automatically reuse them.",
-                        "存放多个情景共用的 GeoTIFF 或 MXE 栅格（如高程、土壤等）。所有预测情景将自动复用该目录下的同名图层。")));
-        DesktopForms.add(environmental, new JLabel(text("Projection scenarios (GeoTIFF or MXE)", "预测情景（GeoTIFF 或 MXE）")));
+                text("Put shared rasters (GeoTIFF, ASC, GRD, BIL, or MXE, such as elevation or soil) in this folder. All projection scenarios will automatically reuse them.",
+                        "存放多个情景共用的栅格（GeoTIFF、ASC、GRD、BIL 或 MXE，如高程、土壤等）。所有预测情景将自动复用该目录下的同名图层。")));
+        DesktopForms.add(environmental, new JLabel(text("Projection scenarios (GeoTIFF, ASC, GRD, BIL, MXE)", "预测/推理情景（GeoTIFF、ASC、GRD、BIL、MXE）")));
         DesktopForms.add(environmental, trainingScenes.view());
-        bindDiscovery(environment, jobs::readTrainingLayers, layers::replace, layerStatus);
+        bindDiscovery(environment, jobs::readTrainingLayers, layers::replace, layerStatus,
+                path -> trainingScenes.syncTrainingScenario(path != null && java.nio.file.Files.isDirectory(path) ? path : null));
         return wideColumns(new double[]{0.9, 1.28, 0.94}, presence, environmental, trainOutput.view());
     }
 
@@ -222,9 +243,9 @@ public final class DesktopFrame extends JFrame {
 
         JPanel scenarios = section(text("Projection Layers", "预测环境图层"));
         DesktopForms.add(scenarios, labeled(text("Static layer folder (optional)", "静态层目录（可选）"), inferenceStatic,
-                text("Put shared GeoTIFF or MXE rasters (such as elevation or soil) in this folder. All projection scenarios will automatically reuse them.",
-                        "存放多个情景共用的 GeoTIFF 或 MXE 栅格（如高程、土壤等）。所有预测情景将自动复用该目录下的同名图层。")));
-        DesktopForms.add(scenarios, new JLabel(text("Projection scenarios (GeoTIFF or MXE)", "预测情景（GeoTIFF 或 MXE）")));
+                text("Put shared rasters (GeoTIFF, ASC, GRD, BIL, or MXE, such as elevation or soil) in this folder. All projection scenarios will automatically reuse them.",
+                        "存放多个情景共用的栅格（GeoTIFF、ASC、GRD、BIL 或 MXE，如高程、土壤等）。所有预测情景将自动复用该目录下的同名图层。")));
+        DesktopForms.add(scenarios, new JLabel(text("Projection scenarios (GeoTIFF, ASC, GRD, BIL, MXE)", "预测/推理情景（GeoTIFF、ASC、GRD、BIL、MXE）")));
         DesktopForms.add(scenarios, inferenceScenes.view());
         DesktopForms.add(scenarios, row(help(inferExtrapolate, text("Extrapolation", "允许外推 (Extrapolate)"),
                         text("Allows predictions outside the range of environmental values observed during training.",
@@ -233,10 +254,7 @@ public final class DesktopFrame extends JFrame {
                         "将超出训练范围的预测变量值限制在最近的训练边界。"))));
         DesktopForms.add(scenarios, row(help(inferFade, text("Fade by clamping", "按钳制差值衰减预测 (Fade by Clamping)"),
                         text("Reduces predictions by the difference between predictions with and without clamping.",
-                                "按启用和关闭钳制所得预测值的差异衰减预测。")),
-                help(inferClampRaster, text("Clamping difference raster", "导出钳制差值栅格 (Clamping Difference Raster)"),
-                        text("Exports a separate GeoTIFF showing the effect of clamping on each pixel's predicted value.",
-                                "导出单独的 GeoTIFF 栅格，表示钳制对每个像元预测值的影响。"))));
+                                "按启用和关闭钳制所得预测值的差异衰减预测。"))));
         JPanel resources = section(text("Compute resources", "计算资源"));
         inferenceResources.addControls(resources);
         JPanel page = stack();
@@ -296,26 +314,32 @@ public final class DesktopFrame extends JFrame {
     }
 
     private Map<String,Object> trainingConfig() {
+        List<String> selectedSpecies = new ArrayList<>();
+        for (Map.Entry<String,Integer> entry : species.selected()) selectedSpecies.add(entry.getKey());
+        Map<String,Object> options = settings.options();
         Map<String,Object> config = DesktopJobs.map("samples", samples.value(), "environment", environment.value(),
-                "species", species.selected(), "layers", layers.values(), "scenarios", trainingScenes.values(),
-                "options", settings.options(), "workerHeapMiB", settings.workerHeap(),
-                "predictionOptions", settings.predictionOptions(), "clampingProduct", settings.clampingProduct());
+                "species", selectedSpecies, "layers", layers.values(), "scenarios", trainingScenes.values(),
+                "options", options, "workerHeapMiB", settings.workerHeap(),
+                "predictionOptions", settings.predictionOptions());
         config.putAll(settings.projectionResources());
         if (trainingStatic.value() != null) config.put("staticDirectory", trainingStatic.value());
         trainOutput.populate(config);
+        int reps = options.get("replicates") instanceof Number ? ((Number) options.get("replicates")).intValue() : 1;
+        DesktopJobs.validateOutputConfig(config, false, reps > 1);
         return config;
     }
 
     private Map<String,Object> inferenceConfig() {
         List<Map<String,Object>> selected = models.selected();
         inferOutput.updateRules(selected);
+        boolean replicated = selected.stream().anyMatch(m -> ((Number) m.get("memberCount")).intValue() > 1);
         Map<String,Object> config = DesktopJobs.map("models", selected, "scenarios", inferenceScenes.values(),
-                "clampingProduct", inferClampRaster.isSelected(),
                 "predictionOptions", DesktopJobs.map("extrapolate", inferExtrapolate.isSelected(),
                         "doclamp", inferClamp.isSelected(), "fadebyclamping", inferFade.isSelected()));
         config.putAll(inferenceResources.values());
         if (inferenceStatic.value() != null) config.put("staticDirectory", inferenceStatic.value());
         inferOutput.populate(config);
+        DesktopJobs.validateOutputConfig(config, true, replicated);
         return config;
     }
 
@@ -356,7 +380,8 @@ public final class DesktopFrame extends JFrame {
         setBusy(true);
         String title = action.title();
         status.setText(text("Preparing ", "正在准备") + title.toLowerCase(Locale.ROOT));
-        setProgress(null, false);
+        eta.setText("—");
+        setProgress(null, false, null);
         appendLog(title + text(" started.", "已开始。"));
         new SwingWorker<Map<String,Object>,Map<String,Object>>() {
             @Override protected Map<String,Object> doInBackground() throws Exception {
@@ -399,23 +424,28 @@ public final class DesktopFrame extends JFrame {
                 break;
             case "stage":
                 status.setText(String.valueOf(event.get("message")));
-                setProgress(null, false);
+                eta.setText("—");
+                setProgress(null, false, null);
                 break;
             case "task_start":
                 status.setText(text("Starting projection pipeline...", "正在启动投影流水线..."));
-                setProgress(0, false);
+                eta.setText("—");
+                setProgress(0, false, null);
                 break;
             case "progress":
                 boolean stage = "stage".equals(event.get("scope"));
-                String label = stage ? String.valueOf(event.get("message"))
-                        : text("Writing scenario rasters: [", "正在写入情景栅格：[") + event.get("scenario") + "]";
+                String label;
+                if ("audit".equals(event.get("phase")) && event.get("completed") != null && event.get("total") != null) {
+                    label = text("Auditing source rasters: [", "正在审计环境栅格：[") + event.get("scenario") + "] ("
+                            + event.get("completed") + "/" + event.get("total") + ")";
+                } else if (stage) {
+                    label = localizeStageMessage(String.valueOf(event.get("message")));
+                } else {
+                    label = text("Writing scenario rasters: [", "正在写入情景栅格：[") + event.get("scenario") + "]";
+                }
                 status.setText(label.length() > 58 ? label.substring(0, 56) + "…" : label);
                 status.setToolTipText(label);
-                setProgress((Number) event.get("percent"), stage);
-                if (event.get("eta_seconds") instanceof Number) {
-                    long seconds = Math.max(0, ((Number) event.get("eta_seconds")).longValue());
-                    eta.setText(String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
-                }
+                setProgress((Number) event.get("percent"), stage, (Number) event.get("eta_seconds"));
                 break;
             case "scenario_complete":
                 String sceneId = String.valueOf(event.get("scenario"));
@@ -453,7 +483,8 @@ public final class DesktopFrame extends JFrame {
         openOutput.setEnabled(folder != null);
         String completed = action.title() + text(" complete", "已完成");
         status.setText(completed);
-        setProgress(100, false);
+        setProgress(100, false, null);
+        eta.setText("—");
         appendLog(completed + (folder == null ? text(".", "。") : text(": ", "：") + folder));
         for (Object artifact : DesktopJobs.items(result.get("artifacts"))) {
             Object path = DesktopJobs.object(artifact).get("path");
@@ -461,8 +492,13 @@ public final class DesktopFrame extends JFrame {
         }
     }
 
-    private void setProgress(Number percent, boolean stage) {
-        eta.setText("—");
+    private void setProgress(Number percent, boolean stage, Number etaSeconds) {
+        if (etaSeconds != null) {
+            long seconds = Math.max(0, etaSeconds.longValue());
+            eta.setText(String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
+        } else if (percent == null) {
+            eta.setText("—");
+        }
         progress.setIndeterminate(percent == null);
         if (percent == null) {
             progress.setString(text("In progress", "进行中"));
@@ -493,20 +529,76 @@ public final class DesktopFrame extends JFrame {
         preflight.setEnabled(!running);
         resume.setEnabled(!running);
         cancel.setEnabled(running);
+        if (!running) {
+            stopCancelEscalation();
+            cancelRequested = false;
+            forceKillMode = false;
+            cancel.setText(text("Cancel job", "取消作业"));
+        }
+    }
+
+    private void stopCancelEscalation() {
+        if (cancelEscalationTimer != null) {
+            cancelEscalationTimer.stop();
+            cancelEscalationTimer = null;
+        }
     }
 
     private void cancelJob() {
         if (!busy || !cancel.isEnabled()) return;
+        if (forceKillMode) {
+            forceCancelJob();
+            return;
+        }
+        cancelRequested = true;
         cancel.setEnabled(false);
         status.setText(text("Requesting cancellation", "正在请求取消"));
+        stopCancelEscalation();
+        cancelEscalationTimer = new Timer(10_000, event -> {
+            if (!busy || !cancelRequested) return;
+            forceKillMode = true;
+            cancel.setText(text("Force terminate", "强制终止"));
+            cancel.setEnabled(true);
+            status.setText(text("Stopping slowly — click 'Force terminate' to kill now",
+                    "正在等待安全停止 — 若仍未退出可点击「强制终止」"));
+            appendLog(text("Cancellation is taking longer than 10s. You can click 'Force terminate' to stop the background process tree.",
+                    "安全取消已等待超过 10 秒，可点击「强制终止」清理后台进程树（检查点将保留）。"));
+        });
+        cancelEscalationTimer.setRepeats(false);
+        cancelEscalationTimer.start();
         new SwingWorker<Void,Void>() {
             @Override protected Void doInBackground() throws Exception { jobs.cancel(); return null; }
             @Override protected void done() {
                 try { get(); }
                 catch (ExecutionException error) {
-                    if (busy) cancel.setEnabled(true);
+                    if (busy) {
+                        stopCancelEscalation();
+                        cancelRequested = false;
+                        forceKillMode = false;
+                        cancel.setText(text("Cancel job", "取消作业"));
+                        cancel.setEnabled(true);
+                    }
                     closeWhenDone = false;
                     appendLog(text("Cancellation request failed: ", "取消请求失败：") + details(error.getCause()));
+                } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            }
+        }.execute();
+    }
+
+    private void forceCancelJob() {
+        if (!busy) return;
+        stopCancelEscalation();
+        cancel.setEnabled(false);
+        status.setText(text("Force terminating job...", "正在强制终止作业..."));
+        appendLog(text("Force terminating active job process tree...", "正在强制终止当前作业进程树..."));
+        new SwingWorker<Void,Void>() {
+            @Override protected Void doInBackground() throws Exception { jobs.forceCancel(); return null; }
+            @Override protected void done() {
+                try { get(); }
+                catch (ExecutionException error) {
+                    if (busy) cancel.setEnabled(true);
+                    closeWhenDone = false;
+                    appendLog(text("Force termination failed: ", "强制终止失败：") + details(error.getCause()));
                 } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
             }
         }.execute();
@@ -538,6 +630,19 @@ public final class DesktopFrame extends JFrame {
             catch (BadLocationException impossible) { throw new IllegalStateException(impossible); }
         }
         log.setCaretPosition(log.getDocument().getLength());
+    }
+
+    private static String localizeStageMessage(String raw) {
+        if (raw == null) return "";
+        if (raw.startsWith("Auditing training inputs"))
+            return text("Auditing training inputs", "正在审计训练输入") + raw.substring("Auditing training inputs".length());
+        if (raw.startsWith("Starting MaxEnt training"))
+            return text("Starting MaxEnt training", "正在启动 MaxEnt 训练") + raw.substring("Starting MaxEnt training".length());
+        if (raw.startsWith("Archiving models"))
+            return text("Archiving models", "正在归档模型") + raw.substring("Archiving models".length());
+        if (raw.startsWith("Verifying core model files"))
+            return text("Verifying core model files", "正在校验模型核心文件") + raw.substring("Verifying core model files".length());
+        return raw;
     }
 
     private static String details(Throwable error) {
@@ -578,6 +683,11 @@ public final class DesktopFrame extends JFrame {
 
     private static <T> void bindDiscovery(DesktopForms.PathField source, Read<T> scanner,
             Consumer<List<T>> display, JLabel status) {
+        bindDiscovery(source, scanner, display, status, null);
+    }
+
+    private static <T> void bindDiscovery(DesktopForms.PathField source, Read<T> scanner,
+            Consumer<List<T>> display, JLabel status, Consumer<Path> onResolved) {
         final int[] generation = {0};
         Runnable inspect = () -> {
             final int serial = ++generation[0];
@@ -585,10 +695,12 @@ public final class DesktopFrame extends JFrame {
             try { path = source.value(); }
             catch (IllegalArgumentException invalid) {
                 status.setText(text("Invalid path.", "路径无效。"));
+                if (onResolved != null) onResolved.accept(null);
                 return;
             }
             if (path == null) {
                 status.setText(text("Select an input.", "请选择输入。"));
+                if (onResolved != null) onResolved.accept(null);
                 return;
             }
             status.setText(text("Reading…", "正在读取…"));
@@ -599,10 +711,12 @@ public final class DesktopFrame extends JFrame {
                     try {
                         List<T> result = get();
                         display.accept(result);
+                        if (onResolved != null) onResolved.accept(path);
                         status.setText(text(result.size() + (result.size() == 1 ? " item found" : " items found"),
                                 "找到 " + result.size() + " 项"));
                         status.setToolTipText(null);
                     } catch (ExecutionException error) {
+                        if (onResolved != null) onResolved.accept(null);
                         String text = details(error.getCause());
                         status.setText(text.length() > 35 ? text.substring(0, 34) + "…" : text);
                         status.setToolTipText(text);
@@ -616,6 +730,7 @@ public final class DesktopFrame extends JFrame {
             void changed() {
                 generation[0]++;
                 display.accept(Collections.emptyList());
+                if (onResolved != null) onResolved.accept(null);
                 debounce.restart();
             }
             @Override public void insertUpdate(DocumentEvent event) { changed(); }

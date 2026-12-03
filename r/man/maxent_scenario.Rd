@@ -11,15 +11,16 @@ maxent_scenario(
   epsg = NULL,
   projected_crs = NULL,
   legacy_path = NULL,
-  raster_directory = NULL
+  raster_directory = NULL,
+  product_ids = NULL
 )
 }
 \arguments{
 \item{id}{Scenario identifier.}
 
-\item{layers}{Named character vector or list of GeoTIFF or MXE paths, a
-directory containing those files (names come from file stems), or a
-terra SpatRaster with model variable names as layer names.}
+\item{layers}{Named character vector or list of GeoTIFF, ASC, GRD, BIL, or
+MXE paths, a directory containing those files (names come from file stems),
+or a terra SpatRaster with model variable names as layer names.}
 
 \item{prior}{Optional path to a prior raster.}
 
@@ -33,6 +34,11 @@ form.}
 \item{raster_directory}{Optional directory for exporting SpatRaster layers.
 Without it, each layer must already refer to an unmodified single-band
 GeoTIFF. Exported layers are persistent inputs and must be kept for resume.}
+
+\item{product_ids}{Optional character vector of product IDs from the
+request's top-level \code{products} list to emit for this scenario only (for
+example, binary-only outputs for future scenarios). Omitting (\code{NULL})
+inherits all top-level products.}
 }
 \value{
 A scenario specification for \code{\link[=maxent_matrix_request]{maxent_matrix_request()}}.

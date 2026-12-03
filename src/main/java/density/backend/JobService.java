@@ -154,6 +154,7 @@ public final class JobService {
         List<String> command=new ArrayList<String>();
         command.add(Paths.get(System.getProperty("java.home"),"bin",executable).toString());
         command.add("-Djava.awt.headless=true"); command.add("-Xms16m"); command.add("-Xmx"+heapMiB+"m");
+        if (Boolean.getBoolean("density.backend.stageEvents")) command.add("-Ddensity.backend.stageEvents=true");
         command.add(JvmArguments.JVM_OPTION);
         command.add("-Ddensity.backend.workerHeapMiB="+heapMiB);
         command.add("-cp");
@@ -209,7 +210,9 @@ public final class JobService {
         }
         if(!"completed".equals(status) || launch.process.exitValue()!=0) throw new ExecutionFailure(state);
         Map<String,Object> result=Json.read(launch.store.directory.resolve("result.json"));
-        launch.store.verifyArtifacts(result,!"matrix-project".equals(result.get("kind"))); return result;
+        String kind = String.valueOf(result.get("kind"));
+        boolean checkDigest = !"matrix-project".equals(kind) && !"train".equals(kind) && !"train-archive".equals(kind);
+        launch.store.verifyArtifacts(result, checkDigest); return result;
     }
     /** A recorded failed/cancelled job; state is safe to expose in an adapter error response. */
     public static final class ExecutionFailure extends IOException {
@@ -237,7 +240,8 @@ public final class JobService {
                 String status=(String)result.get("status");
                 if(!JobStore.terminal(status)) throw new IOException("Engine returned nonterminal status: "+status);
                 if(!result.containsKey("artifacts")) result.put("artifacts",new ArrayList<Object>());
-                if("completed".equals(status)) store.verifyArtifacts(result,!"matrix-project".equals(kind));
+                boolean checkDigest = !"matrix-project".equals(kind) && !"train".equals(kind) && !"train-archive".equals(kind);
+                if("completed".equals(status)) store.verifyArtifacts(result, checkDigest);
             } catch(Exception error) {
                 String status=error instanceof java.util.concurrent.CancellationException || error instanceof InterruptedException ? "cancelled" : "failed";
                 result=store.decorate(JobStore.map("status",status,"error",error.toString(),"artifacts",new ArrayList<Object>()),wrapper);

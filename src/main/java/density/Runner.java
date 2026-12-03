@@ -36,6 +36,8 @@ import javax.imageio.*;
 import java.io.*;
 import gnu.getopt.*;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import ptolemy.plot.*;
 import java.text.*;
 
@@ -88,6 +90,7 @@ public class Runner {
 	int iterations;
 	FeaturedSpace X;
 	String[] featureTypes;
+	double betaLqp, betaThr, betaHge, betaCat;
 	void removeBiasDistribution() {
 	    if (X.biasDist != null)
 		X.setBiasDist(null);
@@ -371,7 +374,10 @@ public class Runner {
 		return;
 	    }
 	}
-	for (int sample=0; sample<params.species.length; sample++) {
+	Utils.startTrainingProgress(params.species.length);
+	boolean parallelSpecies = threads() > 1 && params.species.length > 1 && !is("askoverwrite") && !is("perSpeciesResults");
+	if (parallelSpecies && !runSpeciesInParallelBatches(baseFeatures, addSamplesToFeatures)) return;
+	if (!parallelSpecies) for (int sample=0; sample<params.species.length; sample++) {
 	    theSpecies = params.species[sample];
 	    if (Utils.interrupt) return;
 	    if (is("perSpeciesResults")) {
@@ -601,9 +607,446 @@ public class Runner {
 	    // if gsfromfile, we'll need to do something different, 
 	    // using (GridSetFromFile) gs instead of params.environmentallayers.
 	    maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
+	    Utils.completeTrainingRun(sample + 1, theSpecies);
 	}
+	if (!parallelSpecies)
+	    Utils.completeTrainingRun(params.species.length, null);
 	if (threads()>1)
 	    parallelRunner.close();
+    }
+
+    private static final class PreparedSpeciesRun {
+	final String speciesName;
+	final Sample[] ss;
+	final Sample[] testss;
+	final Feature[] baseFeaturesWithSamples;
+	final Feature[] baseFeaturesNoBias;
+	final File outputFile;
+	final String lambdaFile;
+	MaxentRunResults res;
+	double[] computedContributions;
+	double[] permcontribs;
+	double auc, aucSD, trainauc, aucmaxValue, entropy, prevalence, testGain;
+	String preProjectedGrid;
+	String preRenderedPictureLink;
+	String[] preProjectedScenarios;
+	boolean failed;
+
+	PreparedSpeciesRun(String speciesName, Sample[] ss, Sample[] testss,
+			   Feature[] baseFeaturesWithSamples, Feature[] baseFeaturesNoBias,
+			   File outputFile, String lambdaFile) {
+	    this.speciesName = speciesName;
+	    this.ss = ss;
+	    this.testss = testss;
+	    this.baseFeaturesWithSamples = baseFeaturesWithSamples;
+	    this.baseFeaturesNoBias = baseFeaturesNoBias;
+	    this.outputFile = outputFile;
+	    this.lambdaFile = lambdaFile;
+	}
+    }
+
+    private boolean runSpeciesInParallelBatches(final Feature[] baseFeatures, final boolean addSamplesToFeatures) {
+	final int total = params.species.length;
+	int batchLimit = Math.min(threads(), Math.max(1, (int) (Runtime.getRuntime().maxMemory() / (96L * 1024L * 1024L))));
+	if (batchLimit < 2 && Runtime.getRuntime().maxMemory() >= 220L * 1024L * 1024L) {
+	    batchLimit = Math.min(threads(), 2);
+	}
+	final boolean gsfromfile = (gs instanceof GridSetFromFile);
+	final boolean canParallelProject = is("outputGrids") && !gsfromfile && !cumulative()
+		&& params.getString("applyThresholdRule").equals("") && !is("cache");
+	if (canParallelProject && is("pictures")) {
+	    new File(outDir(), "plots").mkdirs();
+	}
+
+	for (int batchStart = 0; batchStart < total; batchStart += batchLimit) {
+	    final int batchEnd = Math.min(total, batchStart + batchLimit);
+	    final java.util.List<PreparedSpeciesRun> runnable = new ArrayList<PreparedSpeciesRun>();
+
+	    // 1. Sequential deterministic prep preserving exact sample and RNG consumption order.
+	    for (int sample = batchStart; sample < batchEnd; sample++) {
+		theSpecies = params.species[sample];
+		if (Utils.interrupt) return false;
+		if (is("perSpeciesResults")) {
+		    try { results = new CsvWriter(new File(outDir(), theSpecies + "Results.csv")); }
+		    catch (IOException e) {
+			popupError("Problem opening " + theSpecies + " results file", e);
+			return false;
+		    }
+		}
+		String suffix = outputFileType();
+		File f = new File(outDir(), theSpecies + suffix);
+		File lf = new File(outDir(), theSpecies + ".lambdas");
+		String lambdafile = lf.getAbsolutePath();
+
+		Sample[] sss = sampleSet.getSamples(theSpecies);
+		if (!params.allowpartialdata()) sss = withAllData(baseFeatures, sss);
+		Sample[] ss = sss;
+		if (ss.length == 0) {
+		    Utils.warn2("Skipping " + theSpecies + " because it has 0 training samples", "skippingBecauseNoTrainingSamples");
+		    continue;
+		}
+		if (testSampleSet != null && testSampleSet.getSamples(theSpecies).length == 0) {
+		    Utils.warn2("Skipping " + theSpecies + " because it has 0 test samples", "skippingBecauseNoTestSamples");
+		    continue;
+		}
+		Utils.reportMemory("getSamples");
+
+		Feature[] baseFeaturesWithSamples = baseFeatures;
+		if (addSamplesToFeatures) {
+		    baseFeaturesWithSamples = featuresWithSamples(baseFeatures, ss);
+		    if (baseFeaturesWithSamples == null) continue;
+		}
+		Feature[] baseFeaturesNoBias = getTrueBaseFeatures(baseFeaturesWithSamples);
+		if (lf.exists() && is("skipIfExists")) {
+		    if (is("appendtoresultsfile")) maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
+		    continue;
+		}
+		if (Utils.interrupt) return false;
+		Sample[] testss = testSampleSet != null ? testSampleSet.getSamples(theSpecies) : null;
+		runnable.add(new PreparedSpeciesRun(theSpecies, ss, testss,
+			baseFeaturesWithSamples, baseFeaturesNoBias, f, lambdafile));
+	    }
+
+	    if (runnable.isEmpty()) {
+		Utils.updateTrainingFraction(batchEnd, "Training (" + batchEnd + "/" + total + ")");
+		continue;
+	    }
+
+	    // 2A. Parallel heavy training, AUC, lambdas, and permutation importance.
+	    final int batchSize = runnable.size();
+	    final double batchSpan = batchEnd - batchStart;
+	    final AtomicInteger doneCompute = new AtomicInteger();
+	    final int batchStartIdx = batchStart;
+	    Utils.updateTrainingFraction(batchStart, "Training (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
+	    ExecutorCompletionService<Void> ecs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+	    for (final PreparedSpeciesRun task : runnable) {
+		ecs.submit(new Callable<Void>() {
+		    public Void call() throws Exception {
+			Utils.setWorkerProgressSuppressed(true);
+			try {
+			    if (Utils.interrupt) return null;
+			    Feature[] localFeatures = makeFeatures(task.baseFeaturesWithSamples, is("cacheFeatures"), false);
+			    if (localFeatures == null || Utils.interrupt) return null;
+			    MaxentRunResults res = maxentRunPure(localFeatures, task.ss, task.testss);
+			    if (res == null) {
+				task.failed = true;
+				return null;
+			    }
+			    Utils.echoln("Resulting gain (" + task.speciesName + "): " + res.gain);
+			    res.removeBiasDistribution();
+			    FeaturedSpace X = res.X;
+			    double auc = X.getAUC(null, X.testSamples);
+			    double aucSD = X.aucSD;
+			    double trainauc = X.getAUC(null, X.samples);
+			    double aucmaxValue = X.aucmax;
+			    double entropy = X.getEntropy();
+			    double prevalence = X.getPrevalence(params);
+			    X.writeFeatureWeights(task.lambdaFile);
+			    double testGain = (testSampleSet == null) ? 0 : getTestGain(X);
+			    double[] perm = new PermutationImportance().go(baseFeatures, task.ss, task.lambdaFile);
+			    task.res = res;
+			    task.computedContributions = computeContributions(X);
+			    task.auc = auc;
+			    task.aucSD = aucSD;
+			    task.trainauc = trainauc;
+			    task.aucmaxValue = aucmaxValue;
+			    task.entropy = entropy;
+			    task.prevalence = prevalence;
+			    task.testGain = testGain;
+			    task.permcontribs = perm;
+			    return null;
+			} finally {
+			    Utils.setWorkerProgressSuppressed(false);
+			}
+		    }
+		});
+	    }
+	    for (int i = 0; i < batchSize; i++) {
+		try {
+		    ecs.take().get();
+		    int finished = doneCompute.incrementAndGet();
+		    Utils.updateTrainingFraction(batchStartIdx + 0.25 * batchSpan * finished / batchSize,
+			    "Training (" + (batchStartIdx + finished) + "/" + total + ")");
+		} catch (InterruptedException interrupted) {
+		    Thread.currentThread().interrupt();
+		    return false;
+		} catch (ExecutionException failure) {
+		    Throwable cause = failure.getCause();
+		    popupError("Error in parallel species training", cause instanceof Exception ? cause : new RuntimeException(cause));
+		    return false;
+		}
+	    }
+
+	    // 2B. Shared-read parallel batch projection and parallel PNG rendering.
+	    if (canParallelProject && !Utils.interrupt) {
+		final java.util.List<PreparedSpeciesRun> active = new ArrayList<PreparedSpeciesRun>(batchSize);
+		for (PreparedSpeciesRun item : runnable) {
+		    if (!item.failed && item.res != null) active.add(item);
+		}
+		if (!active.isEmpty()) {
+		    Utils.updateTrainingFraction(batchStart + 0.25 * batchSpan,
+			    "Projecting (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
+		    String[] lambdaFiles = new String[active.size()];
+		    double[] entropies = new double[active.size()];
+		    String[] outFiles = new String[active.size()];
+		    for (int i = 0; i < active.size(); i++) {
+			PreparedSpeciesRun item = active.get(i);
+			lambdaFiles[i] = item.lambdaFile;
+			entropies[i] = item.entropy;
+			outFiles[i] = item.outputFile.getPath();
+		    }
+		    boolean batchProjected = false;
+		    try {
+			batchProjected = active.size() > 1 && Project.projectBatchParallel(
+				params, environmentalLayers(), lambdaFiles, entropies, outFiles, threads());
+		    } catch (IOException e) {
+			popupError("Error in shared batch projection", e);
+			return false;
+		    }
+		    if (batchProjected) {
+			for (PreparedSpeciesRun item : active) item.preProjectedGrid = item.outputFile.getPath();
+		    } else if (!Utils.interrupt) {
+			final int projectSubThreads = Math.max(1, threads() / active.size());
+			ExecutorCompletionService<Void> projEcs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+			for (final PreparedSpeciesRun item : active) {
+			    projEcs.submit(new Callable<Void>() {
+				public Void call() throws Exception {
+				    Utils.setWorkerProgressSuppressed(true);
+				    try {
+					if (Utils.interrupt) return null;
+					Project proj = new Project(params);
+					proj.entropy = item.entropy;
+					proj.parallelThreads = projectSubThreads;
+					proj.doProject(item.lambdaFile, environmentalLayers(), item.outputFile.getPath(), null);
+					proj.entropy = -1.0;
+					item.preProjectedGrid = item.outputFile.getPath();
+					return null;
+				    } finally {
+					Utils.setWorkerProgressSuppressed(false);
+				    }
+				}
+			    });
+			}
+			for (int i = 0; i < active.size(); i++) {
+			    try {
+				projEcs.take().get();
+			    } catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			    } catch (ExecutionException failure) {
+				Throwable cause = failure.getCause();
+				popupError("Error projecting output grid", cause instanceof Exception ? cause : new RuntimeException(cause));
+				return false;
+			    }
+			}
+		    }
+		    if (is("pictures") && !Utils.interrupt) {
+			ExecutorCompletionService<Void> picEcs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+			for (final PreparedSpeciesRun item : active) {
+			    picEcs.submit(new Callable<Void>() {
+				public Void call() throws Exception {
+				    Utils.setWorkerProgressSuppressed(true);
+				    try {
+					if (Utils.interrupt || item.preProjectedGrid == null) return null;
+					ShrunkGrid shrunk = new ShrunkGrid(new LazyGrid(item.preProjectedGrid), 2000);
+					try {
+					    item.preRenderedPictureLink = makePNG(shrunk, item.preProjectedGrid, item.ss, item.res.X.testSamples, false, null);
+					} finally {
+					    shrunk.close();
+					}
+					return null;
+				    } finally {
+					Utils.setWorkerProgressSuppressed(false);
+				    }
+				}
+			    });
+			}
+			for (int i = 0; i < active.size(); i++) {
+			    try {
+				picEcs.take().get();
+			    } catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+				return false;
+			    } catch (ExecutionException failure) {
+				Throwable cause = failure.getCause();
+				popupError("Error rendering model picture", cause instanceof Exception ? cause : new RuntimeException(cause));
+				return false;
+			    }
+			}
+		    }
+		    if (projectPrefix != null && !is("writeClampGrid") && !Utils.interrupt && active.size() > 1) {
+			String suffix = outputFileType();
+			double[] scenarioEntropies = new double[active.size()];
+			Arrays.fill(scenarioEntropies, -1.0);
+			for (int s = 0; s < projectPrefix.length; s++) {
+			    if (Utils.interrupt) break;
+			    File scenPath = new File(projectPrefix[s]);
+			    if (scenPath.isFile()) continue;
+			    String prefix = scenPath.getName();
+			    if (prefix.endsWith(".csv")) prefix = prefix.substring(0, prefix.length() - 4);
+			    String[] scenOutFiles = new String[active.size()];
+			    for (int i = 0; i < active.size(); i++) {
+				scenOutFiles[i] = new File(outDir(), active.get(i).speciesName + "_" + prefix + suffix).getPath();
+			    }
+			    try {
+				if (Project.projectBatchParallel(params, projectPrefix[s], lambdaFiles, scenarioEntropies, scenOutFiles, threads())) {
+				    for (int i = 0; i < active.size(); i++) {
+					PreparedSpeciesRun item = active.get(i);
+					if (item.preProjectedScenarios == null) item.preProjectedScenarios = new String[projectPrefix.length];
+					item.preProjectedScenarios[s] = scenOutFiles[i];
+				    }
+				}
+			    } catch (IOException e) {
+				popupError("Error projecting", e);
+				return false;
+			    }
+			}
+		    }
+		}
+	    }
+	    Utils.updateTrainingFraction(batchStart + 0.65 * batchSpan,
+		    "Evaluating (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
+
+	    // 3. Deterministic ordered finalization (thresholds, HTML, response curves, jackknife, summaries).
+	    for (int i = 0; i < batchSize; i++) {
+		PreparedSpeciesRun item = runnable.get(i);
+		if (Utils.interrupt || item.failed || item.res == null) return false;
+		if (!finalizeSpeciesRun(item, baseFeatures)) return false;
+		runnable.set(i, null);
+		double frac = batchStart + 0.65 * batchSpan + 0.35 * batchSpan * (i + 1) / batchSize;
+		Utils.updateTrainingFraction(frac, "Evaluating (" + (batchStart + i + 1) + "/" + total + "): " + item.speciesName);
+	    }
+	    Utils.completeTrainingRun(batchEnd, params.species[batchEnd - 1]);
+	}
+	return true;
+    }
+
+    private boolean finalizeSpeciesRun(PreparedSpeciesRun item, Feature[] baseFeatures) {
+	theSpecies = item.speciesName;
+	MaxentRunResults res = item.res;
+	FeaturedSpace X = res.X;
+	contributions = item.computedContributions;
+	aucmax = item.aucmaxValue;
+	beta_lqp = res.betaLqp;
+	beta_thr = res.betaThr;
+	beta_hge = res.betaHge;
+	beta_cat = res.betaCat;
+	String lambdafile = item.lambdaFile;
+	Sample[] ss = item.ss;
+	Feature[] baseFeaturesWithSamples = item.baseFeaturesWithSamples;
+	Feature[] baseFeaturesNoBias = item.baseFeaturesNoBias;
+	boolean gsfromfile = (gs instanceof GridSetFromFile);
+	String suffix = outputFileType();
+
+	startHtmlPage();
+	raw2cumfile = raw2cumfile(lambdafile);
+	try {
+	    double[] weights = X.getWeights();
+	    writeCumulativeIndex(weights, raw2cumfile, X, item.auc, item.trainauc, baseFeaturesNoBias, item.entropy);
+	} catch (IOException e) {
+	    popupError("Error writing raw-to-cumulative index file", e);
+	    return false;
+	}
+
+	writtenGrid = null;
+	if (Utils.interrupt) return false;
+
+	boolean explain = true;
+	for (String s : res.featureTypes)
+	    if (s.equals("product")) explain = false;
+	startedPictureHtmlSection = false;
+	if (is("outputGrids")) {
+	    File f = item.outputFile;
+	    String filename = gsfromfile ? new File(outDir(), theSpecies + ".csv").getPath() : f.getPath();
+	    try {
+		if (item.preProjectedGrid != null) {
+		    writtenGrid = item.preProjectedGrid;
+		} else {
+		    Project proj = new Project(params);
+		    proj.entropy = item.entropy;
+		    if (gsfromfile) proj.doProject(lambdafile, (GridSetFromFile) gs, filename);
+		    else proj.doProject(lambdafile, environmentalLayers(), filename, null);
+		    proj.entropy = -1.0;
+		    writtenGrid = filename;
+		}
+		if (Utils.interrupt) return false;
+		if (item.preRenderedPictureLink != null) {
+		    if (!startedPictureHtmlSection) {
+			startedPictureHtmlSection = true;
+			htmlout.println("<br><HR><H2>Pictures of the model</H2>");
+		    }
+		    htmlout.print("This is a representation of the Maxent model for " + theSpecies + ".");
+		    htmlout.println("  Warmer colors show areas with better predicted conditions.  White dots show the presence locations used for training, while violet dots show test locations.  Click on the image for a full-size version.<br>");
+		    htmlout.println("<br>" + item.preRenderedPictureLink + "<br>");
+		} else if (is("pictures") && !gsfromfile)
+		    makePicture(f.getPath(), ss, X.testSamples, null);
+		makeExplain(explain, f, lambdafile, theSpecies + "_explain.bat", new File(environmentalLayers()).getAbsolutePath());
+		if (applyThresholdValue != -1 && !gsfromfile)
+		    new Threshold().applyThreshold(f.getPath(), applyThresholdValue);
+	    } catch (IOException e) {
+		popupError("Error writing output file " + new File(filename).getName(), e);
+		return false;
+	    }
+	}
+
+	if (Utils.interrupt) return false;
+	projectedGrids = new ArrayList();
+	if (projectPrefix != null && is("outputGrids"))
+	    for (int i = 0; i < projectPrefix.length; i++) {
+		if (Utils.interrupt) return false;
+		String prefix = new File(projectPrefix[i]).getName();
+		if (prefix.endsWith(".csv")) prefix = prefix.substring(0, prefix.length() - 4);
+		boolean isFile = (new File(projectPrefix[i]).isFile());
+		File ff = new File(outDir(), theSpecies + "_" + prefix + (isFile ? ".csv" : suffix));
+		File ffclamp = new File(outDir(), theSpecies + "_" + prefix + "_clamping" + (isFile ? ".csv" : suffix));
+		try {
+		    if (item.preProjectedScenarios == null || item.preProjectedScenarios[i] == null) {
+			Project proj = new Project(params);
+			proj.needLayers = allLayers;
+			proj.doProject(lambdafile, projectPrefix[i], ff.getPath(), is("writeClampGrid") ? ffclamp.getPath() : (String) null);
+		    }
+		    if (Utils.interrupt) return false;
+		    projectedGrids.add("<a href = \"" + ff.getName() + "\">The model applied to the environmental layers in " + projectPrefix[i] + "</a>");
+		    if (is("pictures") && !isFile) {
+			makePicture(ff.getPath(), ss, X.testSamples, projectPrefix[i]);
+			makeExplain(explain, ff, lambdafile, theSpecies + "_" + prefix + "_explain.bat", new File(projectPrefix[i]).getAbsolutePath());
+			if (is("writeClampGrid")) makePicture(ffclamp.getPath(), new Sample[0], new Sample[0], projectPrefix[i], true);
+			makeNovel(baseFeaturesNoBias, projectPrefix[i], new File(outDir(), theSpecies + "_" + prefix + "_novel" + suffix).getPath());
+		    }
+		    if (applyThresholdValue != -1 && !isFile)
+			new Threshold().applyThreshold(ff.getPath(), applyThresholdValue);
+		} catch (IOException e) {
+		    popupError("Error projecting", e);
+		    return false;
+		}
+	    }
+	if (Utils.interrupt) return false;
+	try {
+	    writeSampleAverages(baseFeaturesWithSamples, ss);
+	} catch (IOException e) {
+	    popupError("Error writing file", e);
+	    return false;
+	}
+	if (is("responsecurves")) {
+	    try {
+		createProfiles(baseFeaturesWithSamples, lambdafile, ss);
+	    } catch (IOException e) {
+		popupError("Error writing response curves for " + theSpecies, e);
+		return false;
+	    }
+	}
+
+	if (Utils.interrupt) return false;
+	writeContributions(new double[][] { contributions, item.permcontribs }, "");
+	double[][] jackknifeGain = (is("jackknife") && (baseFeaturesNoBias.length > 1)) ?
+	    jackknifeGain(baseFeaturesWithSamples, ss, X.testSamples, res.gain, item.testGain, item.auc) :
+	    null;
+
+	writeSummary(res, item.testGain, item.auc, item.aucSD, item.trainauc, results, baseFeaturesNoBias, jackknifeGain, item.entropy, item.prevalence, item.permcontribs);
+	writeHtmlDetails(res, item.testGain, item.auc, item.aucSD, item.trainauc);
+	htmlout.close();
+	maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
+	return true;
     }
 
     void makeNovel(Feature[] basefeatures, String projdir, String outfile) throws IOException {
@@ -706,15 +1149,17 @@ public class Runner {
 	htmlout.println("<br>");
 	if (is("plots"))
 	    replicatedROCplot(species);
-	if (is("pictures"))
-	    htmlout.println("<br><HR><H2>Pictures of the model</H2>");
-	makeReplicateGridsAndPics(species, null, environmentalLayers());
-	if (Utils.interrupt) { htmlout.close(); return; }
-	if (projectPrefix!=null)
-	    for (int i=0; i<projectPrefix.length; i++) {
-		String prefix = new File(projectPrefix[i]).getName();
-		makeReplicateGridsAndPics(species, prefix, projectPrefix[i]);
-	    }
+	if (is("outputGrids")) {
+	    if (is("pictures"))
+		htmlout.println("<br><HR><H2>Pictures of the model</H2>");
+	    makeReplicateGridsAndPics(species, null, environmentalLayers());
+	    if (Utils.interrupt) { htmlout.close(); return; }
+	    if (projectPrefix!=null)
+		for (int i=0; i<projectPrefix.length; i++) {
+		    String prefix = new File(projectPrefix[i]).getName();
+		    makeReplicateGridsAndPics(species, prefix, projectPrefix[i]);
+		}
+	}
 	if (is("responsecurves")) 
 	    replicatedProfiles(species, baseFeatures);
 	writeContributions(replicatedContributions(species), "  Values shown are averages over replicate runs.");
@@ -802,13 +1247,11 @@ public class Runner {
     }
 
 
-    void replicatedProfiles(String species, Feature[] baseFeatures) throws IOException {
-	int nr = replicates(species), nf = baseFeatures.length;
-	int ni = 1001;  // number of interpolated points
-	double[][] x = new double[nr][];
-	double[][] y = new double[nr][];
-	String plotdir = new File(outDir(), "plots").getPath();
-	boolean exponent = is("responseCurvesExponent");
+    void replicatedProfiles(final String species, final Feature[] baseFeatures) throws IOException {
+	final int nr = replicates(species), nf = baseFeatures.length;
+	final int ni = 1001;  // number of interpolated points
+	final String plotdir = new File(outDir(), "plots").getPath();
+	final boolean exponent = is("responseCurvesExponent");
 	Utils.reportDoing(species + " average response curves");
 	htmlout.println("<br><HR><H2>Response curves</H2>");
 	htmlout.println("<br>These curves show how each environmental variable affects the Maxent prediction.");
@@ -816,42 +1259,66 @@ public class Runner {
 	    htmlout.println("The (raw) Maxent model has the form exp(...)/constant, and the");
 	else htmlout.println("The ");
 	htmlout.println("curves show how the " + (exponent?"exponent":"predicted probability of presence") + " changes as each environmental variable is varied, keeping all other environmental variables at their average sample value. Click on a response curve to see a larger version.  Note that the curves can be hard to interpret if you have strongly correlated variables, as the model may depend on the correlations in ways that are not evident in the curves.  In other words, the curves show the marginal effect of changing exactly one variable, whereas the model may take advantage of sets of variables changing together.  The curves show the mean response of the " + nr + " replicate Maxent runs (red) and and the mean +/- one standard deviation (blue, two shades for categorical variables).<br><br>");
+	final String[][] links = new String[2][nf];
+	final IOException[] error = new IOException[1];
+	boolean usePool = threads() > 1 && nf > 1;
+	if (usePool) parallelRunner.clear();
+	for (int version=0; version<2; version++) {
+	    final int ver = version;
+	    for (int f=0; f<nf; f++) {
+		final int fi = f;
+		Runnable task = new Runnable() {
+		    public void run() {
+			try {
+			    double[][] x = new double[nr][];
+			    double[][] y = new double[nr][];
+			    String varname = baseFeatures[fi].name;
+			    for (int r=0; r<nr; r++) {
+				String filename = new File(plotdir, species+"_"+r+"_"+varname+(ver==1?"_only":"")+".dat").getPath();
+				x[r] = getDoubleCol(filename, "x");
+				y[r] = getDoubleCol(filename, "y");
+			    }
+			    double min = x[0][0], max=x[0][x[0].length-1];
+			    for (int r=1; r<nr; r++) {
+				if (x[r][0] < min) min = x[r][0];
+				if (x[r][x[r].length-1] > max) max = x[r][x[r].length-1];
+			    }
+			    boolean iscategorical = baseFeatures[fi].type()==Feature.L_CAT;
+			    double[] xx = iscategorical ? unionCategories(x) : interpolate(min, max, ni);
+			    double[][] vals = iscategorical ? interpolateCatValues(x, y, xx) : interpolateValues(x, y, ni, min, max);
+			    double[] mean = new double[xx.length], stderr = new double[xx.length];
+			    for (int i=0; i<xx.length; i++) {
+				mean[i] = AvgStderr.mean(vals[i]);
+				stderr[i] = AvgStderr.stderr(vals[i]);
+			    }
+			    String plotfilename = new File(plotdir, species + "_" + varname + (ver==1?"_only":"")).getPath();
+			    new ResponsePlot().makeplot(xx, mean, stderr, iscategorical, varname,
+						(exponent?"Log response":"Response") + " of " + species + " to " + varname,
+						exponent?"Log Contribution to Raw Prediction":(params.getString("outputformat")+" output"),
+						plotfilename, min+(max-min)/12, max-(max-min)/12, params, exponent, is("writePlotData"));
+			    String fname = new File(plotfilename).getName();
+			    links[ver][fi] = "<a href = \"plots/" + fname + ".png\"> <img src=\"plots/" + fname + "_thumb.png\"></a>";
+			} catch (IOException ex) {
+			    synchronized (error) { if (error[0] == null) error[0] = ex; }
+			}
+		    }
+		};
+		if (usePool) parallelRunner.add(task, "Replicated response curve " + baseFeatures[fi].name);
+		else {
+		    Utils.reportProgress((f+version*nf)*100/(double) (2*nf));
+		    task.run();
+		    if (error[0] != null) throw error[0];
+		}
+	    }
+	}
+	if (usePool) {
+	    parallelRunner.runall("replicated response curves", is("verbose"));
+	    if (error[0] != null) throw error[0];
+	}
 	for (int version=0; version<2; version++) {
 	    if (version==1)
 		htmlout.println("<br><br>In contrast to the above marginal response curves, each of the following curves represents a different model, namely, a Maxent model created using only the corresponding variable.  These plots reflect the dependence of predicted suitability both on the selected variable and on dependencies induced by correlations between the selected variable and other variables.  They may be easier to interpret if there are strong correlations between variables.<br><br>");
-	    for (int f=0; f<nf; f++) {
-		Utils.reportProgress((f+version*nf)*100/(double) (2*nf));
-		String varname = baseFeatures[f].name;
-		for (int r=0; r<nr; r++) {
-		    String filename = new File(plotdir, species+"_"+r+"_"+varname+(version==1?"_only":"")+".dat").getPath();
-		    x[r] = getDoubleCol(filename, "x");
-		    y[r] = getDoubleCol(filename, "y");
-		}
-		double min = x[0][0], max=x[0][x[0].length-1];
-		for (int r=1; r<nr; r++) {
-		    if (x[r][0] < min) min = x[r][0];
-		    if (x[r][x[r].length-1] > max) max = x[r][x[r].length-1];
-		}
-		boolean iscategorical = baseFeatures[f].type()==Feature.L_CAT;
-		double[] xx = iscategorical ?
-		    unionCategories(x) :
-		    interpolate(min, max, ni);
-		double[][] vals = iscategorical ? 
-		    interpolateCatValues(x, y, xx) :
-		    interpolateValues(x, y, ni, min, max);
-		double[] mean = new double[xx.length], stderr = new double[xx.length];
-		for (int i=0; i<xx.length; i++) {
-		    mean[i] = AvgStderr.mean(vals[i]);
-		    stderr[i] = AvgStderr.stderr(vals[i]);
-		}
-		String plotfilename = new File(plotdir, species + "_" + varname + (version==1?"_only":"")).getPath();
-		new ResponsePlot().makeplot(xx, mean, stderr, iscategorical, varname,
-					    (exponent?"Log response":"Response") + " of " + species + " to " + varname,
-					    exponent?"Log Contribution to Raw Prediction":(params.getString("outputformat")+" output"),
-					    plotfilename, min+(max-min)/12, max-(max-min)/12, params, exponent, is("writePlotData"));
-		String fname = new File(plotfilename).getName();
-		htmlout.println("<a href = \"plots/" + fname + ".png\"> <img src=\"plots/" + fname + "_thumb.png\"></a>");
-	    }
+	    for (int f=0; f<nf; f++) htmlout.println(links[version][f]);
 	}
     }
 
@@ -1662,7 +2129,25 @@ public class Runner {
 	return maxentRun(features, ss, null);
     }
     MaxentRunResults maxentRun(Feature[] features, Sample[] ss, Sample[] testss) {
-	autoSetBeta(features, ss.length);
+	MaxentRunResults res = maxentRunInternal(features, ss, testss, true);
+	if (res != null) {
+	    determineContributions(res.X);
+	}
+	return res;
+    }
+
+    private MaxentRunResults maxentRunPure(Feature[] features, Sample[] ss, Sample[] testss) {
+	return maxentRunInternal(features, ss, testss, false);
+    }
+
+    private MaxentRunResults maxentRunInternal(Feature[] features, Sample[] ss, Sample[] testss, boolean assignFields) {
+	double[] betas = autoSetBetaValues(features, ss.length);
+	if (assignFields) {
+	    beta_lqp = betas[0];
+	    beta_thr = betas[1];
+	    beta_hge = betas[2];
+	    beta_cat = betas[3];
+	}
 	for (int j=0; j<features.length; j++)
 	    features[j].setLambda(0.0);
 	
@@ -1709,9 +2194,13 @@ public class Runner {
 	if (Utils.interrupt) return null;
 
 	double gain=Math.log(X.bNumPoints()) - alg.run();
-	determineContributions(X);
 	if (Utils.interrupt) return null;
-	return new MaxentRunResults(gain,alg.iteration,X,alg.getTime(),types.toArray(new String[0]));
+	MaxentRunResults res = new MaxentRunResults(gain,alg.iteration,X,alg.getTime(),types.toArray(new String[0]));
+	res.betaLqp = betas[0];
+	res.betaThr = betas[1];
+	res.betaHge = betas[2];
+	res.betaCat = betas[3];
+	return res;
     }
 
     void writeContributions(double[][] contributions, String msg) {
@@ -1731,8 +2220,12 @@ public class Runner {
     double[] contributions;
     void determineContributions(FeaturedSpace X) {
 	if (contributions!=null) return;
+	contributions = computeContributions(X);
+    }
+
+    double[] computeContributions(FeaturedSpace X) {
 	String[] names = params.layers;
-	contributions = new double[names.length];
+	double[] result = new double[names.length];
 	for (int i=0; i<X.features.length; i++) {
 	    double contrib = X.features[i].contribution;
 	    if (contrib <= 0.0) continue;
@@ -1742,7 +2235,7 @@ public class Runner {
 		int j;
 		for (j=0; j<names.length; j++)
 		    if (names[j].equals(ff[k])) {
-			contributions[j] += contrib / ff.length;
+			result[j] += contrib / ff.length;
 			break;
 		    }
 		if (j==names.length) 
@@ -1751,9 +2244,10 @@ public class Runner {
 	}
 	double sum=0.0;
 	for (int j=0; j<names.length; j++)
-	    sum += contributions[j];
+	    sum += result[j];
 	for (int j=0; j<names.length; j++)
-	    contributions[j] = (sum==0) ? 0 : contributions[j] * 100.0 / sum;
+	    result[j] = (sum==0) ? 0 : result[j] * 100.0 / sum;
+	return result;
     }
 
     void writeLog(String head, String[] s) {
@@ -2246,6 +2740,14 @@ public class Runner {
 
     double beta_lqp, beta_thr, beta_hge, beta_cat;
     void autoSetBeta(Feature[] features, int numSamples) {
+	double[] betas = autoSetBetaValues(features, numSamples);
+	beta_lqp = betas[0];
+	beta_thr = betas[1];
+	beta_hge = betas[2];
+	beta_cat = betas[3];
+    }
+
+    private double[] autoSetBetaValues(Feature[] features, int numSamples) {
 	int[]    thresholds = null;
 	double[] betas = null;
 	if (is("product") && (!is("autofeature") || numSamples >= params.getint("lq2lqptThreshold"))) {
@@ -2260,38 +2762,37 @@ public class Runner {
 	    thresholds = new int[] {  10,  30,  100 };
 	    betas = new double[]   { 1.0, 0.2, 0.05 };
 	}
-	beta_lqp = interpolate(thresholds, betas, numSamples);
-	beta_thr = interpolate( new int[]    {  0, 100},
-				new double[] {2.0, 1.0},
-				numSamples);
-	beta_hge = 0.5; 
+	double lqp = interpolate(thresholds, betas, numSamples);
+	double thr = interpolate( new int[]    {  0, 100},
+				  new double[] {2.0, 1.0},
+				  numSamples);
+	double hge = 0.5;
+	double cat;
 	if (is("doSqrtCat")) {
-	    beta_cat = interpolate( new int[]    { 10,  17,  30},
-				    new double[] {.20, .10, .05},
-				    numSamples);
-	    beta_cat = Math.sqrt(beta_lqp*beta_cat);
+	    cat = interpolate( new int[]    { 10,  17,  30},
+			       new double[] {.20, .10, .05},
+			       numSamples);
+	    cat = Math.sqrt(lqp*cat);
 	}
 	else
-	    beta_cat = interpolate( new int[]    {  0,  10, 17},
-				    new double[] {.65, .5, .25},
-				    numSamples);
-	//	    beta_cat = interpolate( new int[]    {  0,  10,  17,  30, 100},
-	//				    new double[] {.65, .45, .25, .15, .05},
+	    cat = interpolate( new int[]    {  0,  10, 17},
+			       new double[] {.65, .5, .25},
+			       numSamples);
 
-	if (params.getdouble("beta_categorical") >= 0) beta_cat = params.getdouble("beta_categorical");
-	if (params.getdouble("beta_threshold") >= 0) beta_thr = params.getdouble("beta_threshold");
-	if (params.getdouble("beta_hinge") >= 0) beta_hge = params.getdouble("beta_hinge");
-	if (params.getdouble("beta_lqp") >= 0) beta_lqp = params.getdouble("beta_lqp");
+	if (params.getdouble("beta_categorical") >= 0) cat = params.getdouble("beta_categorical");
+	if (params.getdouble("beta_threshold") >= 0) thr = params.getdouble("beta_threshold");
+	if (params.getdouble("beta_hinge") >= 0) hge = params.getdouble("beta_hinge");
+	if (params.getdouble("beta_lqp") >= 0) lqp = params.getdouble("beta_lqp");
 
 	for (int i=0; i<features.length; i++) {
 	    if (features[i] instanceof BinaryFeature)
-		features[i].setBeta(beta_cat * betaMultiplier());
+		features[i].setBeta(cat * betaMultiplier());
 	    else if (features[i] instanceof ThrGeneratorFeature)
-		features[i].setBeta(beta_thr * betaMultiplier());
+		features[i].setBeta(thr * betaMultiplier());
 	    else if (features[i] instanceof HingeGeneratorFeature)
-		features[i].setBeta(beta_hge * betaMultiplier());
+		features[i].setBeta(hge * betaMultiplier());
 	    else {
-		features[i].setBeta(beta_lqp * betaMultiplier());
+		features[i].setBeta(lqp * betaMultiplier());
 		if (params.betaMap!=null) {
 		    String sval = (String) params.betaMap.get(features[i].name);
 		    if (sval!=null) {
@@ -2301,7 +2802,11 @@ public class Runner {
 		}
 	    }
 	}
-	Utils.echoln("Regularization values: " + regularizationConstants());
+	Utils.echoln("Regularization values: linear/quadratic/product: " + nf.format(lqp)
+		+ ", categorical: " + nf.format(cat)
+		+ ", threshold: " + nf.format(thr)
+		+ ", hinge: " + nf.format(hge));
+	return new double[] { lqp, thr, hge, cat };
     }
 
     void autoSetActive(Feature[] features, int numSamples) {

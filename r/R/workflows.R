@@ -16,6 +16,9 @@
 #'   [maxent_options()].
 #' @param progress_snapshots Whether to write periodic training snapshots in
 #'   the current attempt directory. `NULL` uses the backend default.
+#' @param skip_input_audit Optional logical; if `TRUE`, skips full SHA-256
+#'   content hashing of training environmental rasters and uses fast metadata
+#'   checks instead. `NULL` uses the backend default (`FALSE`).
 #' @param client Optional [maxent_client()] configuration.
 #' @param request Complete training request as a named list or path to a JSON
 #'   file. Supply this in place of the individual training arguments.
@@ -28,12 +31,13 @@
 #' @export
 maxent_train <- function(samples = NULL, environment = NULL,
                          output_directory = NULL, options = list(),
-                         progress_snapshots = NULL, client = NULL,
-                         request = NULL, archive = TRUE) {
+                         progress_snapshots = NULL, skip_input_audit = NULL,
+                         client = NULL, request = NULL, archive = TRUE) {
   archive <- maxent_check_bool(archive, "archive")
   if (is.null(request) && !is.null(samples) &&
       missing(environment) && missing(output_directory) &&
-      missing(options) && missing(progress_snapshots)) {
+      missing(options) && missing(progress_snapshots) &&
+      missing(skip_input_audit)) {
     request <- samples
     samples <- NULL
   }
@@ -70,9 +74,12 @@ maxent_train <- function(samples = NULL, environment = NULL,
     if (!is.null(progress_snapshots)) {
       request$progressSnapshots <- maxent_check_bool(progress_snapshots, "progress_snapshots")
     }
+    if (!is.null(skip_input_audit)) {
+      request$skipInputAudit <- maxent_check_bool(skip_input_audit, "skip_input_audit")
+    }
   } else if (!is.null(samples) || !missing(environment) ||
              !missing(output_directory) || !missing(options) ||
-             !missing(progress_snapshots)) {
+             !missing(progress_snapshots) || !missing(skip_input_audit)) {
     stop_maxent("INVALID_REQUEST", "Supply a training request or individual training arguments")
   }
   if (is.list(request)) {

@@ -25,6 +25,7 @@ package density;
 
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 public class Project {
     HashMap gridMap = new HashMap(), clampedGridMap = new HashMap();
@@ -42,6 +43,7 @@ public class Project {
     private IdentityHashMap<Grid, VariableValue> variableValues;
     private ArrayList<VariableValue> orderedVariables;
     boolean bufferFeatures;
+    int parallelThreads = 0;
 
     public Project(Params params) { 
 	this.params = params;
@@ -113,9 +115,15 @@ public class Project {
     }
     public void doProject(String lambdaFile, String gridDir, String outFile, String clampedFileName) throws IOException {
 	Utils.reportDoing("Projecting...");
+	int useThreads = parallelThreads > 0 ? parallelThreads
+		: (Utils.isWorkerProgressSuppressed() ? 1 : (params == null ? 1 : Math.max(1, params.getint("threads"))));
+	if (useThreads > 1 && gridDir != null && !new File(gridDir).isFile() && !mapping) {
+	    bufferFeatures = true;
+	}
 	// Keep public factory dispatch for subclasses that supply their own grids.
 	Grid[] outGrids = projectGrid(lambdaFile, gridDir);
 	ProjectionConfig config = null;
+	ProjectedGrid frozenParallel = null;
 	if (outGrids!=null && outGrids.length>0 && outGrids[0] instanceof ProjectedGrid) {
 	    ProjectedGrid original = (ProjectedGrid) outGrids[0];
 	    boolean ownPair = outGrids.length==2 && outGrids[1] instanceof ClampingGrid &&
@@ -123,6 +131,7 @@ public class Project {
 	    if (original.owner()==this && (clampedFileName==null || ownPair)) {
 		Grid clampMetadata = ownPair ? outGrids[1] : null;
 		ProjectedGrid frozen = new ProjectedGrid(original, clampedFileName!=null);
+		frozenParallel = frozen;
 		outGrids = projectionGrids(frozen, clampedFileName!=null);
 		if (clampedFileName!=null) {
 		    outGrids[1].name = clampMetadata.getName();
@@ -137,9 +146,410 @@ public class Project {
 	    String outputName = config==null ? params.getString("outputformat") : config.outputName;
 	    outGrids[0].name = outGrids[0].name + " " + outputName + " values";
 	    String[] filenames = new String[] { outFile, clampedFileName };
-	    GridWriter.writeGrids(outGrids, filenames, config==null ? cumulative() : config.format==CUMULATIVE);
+	    boolean notScientific = config==null ? cumulative() : config.format==CUMULATIVE;
+	    if (useThreads > 1 && frozenParallel != null && canRunParallelStrip(frozenParallel)) {
+		writeProjectedParallel(frozenParallel, outGrids, filenames, notScientific, useThreads);
+	    } else {
+		GridWriter.writeGrids(outGrids, filenames, notScientific);
+	    }
 	}
 	close();
+    }
+
+    private static boolean canRunParallelStrip(ProjectedGrid frozen) {
+	if (frozen.buffered == null || frozen.getDimension().getnrows() <= 1) return false;
+	for (Grid g : frozen.grids) if (!(g instanceof LazyGrid)) return false;
+	Grid prior = frozen.prior();
+	return prior == null || prior instanceof LazyGrid;
+    }
+
+    private void writeProjectedParallel(final ProjectedGrid frozen, Grid[] outGrids, String[] filenames,
+	    boolean notScientific, int useThreads) throws IOException {
+	final GridDimension dim = frozen.getDimension();
+	final int nr = dim.getnrows(), nc = dim.getncols();
+	final List<LazyGrid> uniqueGrids = new ArrayList<LazyGrid>();
+	final IdentityHashMap<Grid, Integer> gridIndices = new IdentityHashMap<Grid, Integer>();
+	for (VariableValue vv : frozen.variables) {
+	    if (!gridIndices.containsKey(vv.grid)) {
+		gridIndices.put(vv.grid, uniqueGrids.size());
+		uniqueGrids.add((LazyGrid) vv.grid);
+	    }
+	}
+	final Grid priorGrid = frozen.prior();
+	final int priorIdx;
+	if (priorGrid != null) {
+	    Integer existing = gridIndices.get(priorGrid);
+	    if (existing != null) priorIdx = existing.intValue();
+	    else {
+		priorIdx = uniqueGrids.size();
+		gridIndices.put(priorGrid, priorIdx);
+		uniqueGrids.add((LazyGrid) priorGrid);
+	    }
+	} else priorIdx = -1;
+
+	final int uniqueCount = uniqueGrids.size();
+	final int varCount = frozen.variables.length;
+	final int[] varToUnique = new int[varCount];
+	for (int v = 0; v < varCount; v++) varToUnique[v] = gridIndices.get(frozen.variables[v].grid).intValue();
+
+	final int numOutputs = outGrids.length;
+	final GridWriter[] writers = new GridWriter[numOutputs];
+	final boolean[] parallelEnc = new boolean[numOutputs];
+	final int stripRows = Math.max(1, Math.min(64,
+		(int) (6_000_000L / Math.max(1L, (long) nc * Math.max(1, uniqueCount + numOutputs + 1)))));
+	final int slots = 2;
+	final float[][][] stripVals = new float[slots][uniqueCount][stripRows * nc];
+	final boolean[][][] stripValid = new boolean[slots][uniqueCount][stripRows * nc];
+	final float[][][] varArrays = new float[slots][varCount][];
+	for (int s = 0; s < slots; s++) {
+	    for (int v = 0; v < varCount; v++) varArrays[s][v] = stripVals[s][varToUnique[v]];
+	}
+	final boolean[][] combinedValid = new boolean[slots][stripRows * nc];
+	final float[][] predictions = new float[slots][stripRows * nc];
+	final float[][] clamping = numOutputs > 1 ? new float[slots][stripRows * nc] : null;
+	final boolean[][] outValid = new boolean[slots][stripRows * nc];
+
+	ExecutorService pool = Executors.newFixedThreadPool(useThreads);
+	ExecutorService writerPool = Executors.newFixedThreadPool(numOutputs);
+	List<Future<Void>> pendingWrites = null;
+	try {
+	    for (int i = 0; i < numOutputs; i++) {
+		writers[i] = new GridWriter(outGrids[i], filenames[i], notScientific);
+		parallelEnc[i] = writers[i].prepareParallelEncode();
+	    }
+	    int stripIndex = 0;
+	    for (int r0 = 0; r0 < nr; r0 += stripRows, stripIndex++) {
+		if (Utils.interrupt) break;
+		Utils.reportProgress((r0 * 100) / (double) nr);
+		final int slot = stripIndex & 1;
+		final int firstRow = r0;
+		final int rows = Math.min(stripRows, nr - r0);
+		if (uniqueCount > 0) {
+		    List<Future<Void>> reads = new ArrayList<Future<Void>>(uniqueCount);
+		    for (int u = 0; u < uniqueCount; u++) {
+			final int idx = u;
+			reads.add(pool.submit(() -> {
+			    LazyGrid g = uniqueGrids.get(idx);
+			    float nodata = (float) g.getNODATA_value();
+			    float[] destV = stripVals[slot][idx];
+			    boolean[] destMask = stripValid[slot][idx];
+			    for (int dr = 0; dr < rows; dr++) {
+				float[] row = g.rowValues(firstRow + dr);
+				int base = dr * nc;
+				System.arraycopy(row, 0, destV, base, nc);
+				for (int c = 0; c < nc; c++) destMask[base + c] = (row[c] != nodata);
+			    }
+			    return null;
+			}));
+		    }
+		    awaitAll(reads);
+		}
+		final int chunks = Math.min(useThreads, rows);
+		final float[] priorArr = priorIdx >= 0 ? stripVals[slot][priorIdx] : null;
+		final GridWriter.EncodedChunk[][] encoded = new GridWriter.EncodedChunk[numOutputs][chunks];
+		List<Future<Void>> evals = new ArrayList<Future<Void>>(chunks);
+		for (int t = 0; t < chunks; t++) {
+		    final int ti = t;
+		    final int cRow0 = rows * ti / chunks;
+		    final int cRows = rows * (ti + 1) / chunks - cRow0;
+		    final int offset = cRow0 * nc;
+		    final int cells = cRows * nc;
+		    evals.add(pool.submit(() -> {
+			if (uniqueCount == 0) {
+			    Arrays.fill(combinedValid[slot], offset, offset + cells, true);
+			} else {
+			    System.arraycopy(stripValid[slot][0], offset, combinedValid[slot], offset, cells);
+			    for (int u = 1; u < uniqueCount; u++) {
+				boolean[] m = stripValid[slot][u];
+				for (int k = offset, end = offset + cells; k < end; k++) combinedValid[slot][k] &= m[k];
+			    }
+			}
+			PredictionInput input = new PredictionInput(varArrays[slot], combinedValid[slot], priorArr,
+				firstRow + cRow0, 0L, cRows, nc, offset);
+			PredictionOutput output = new PredictionOutput(predictions[slot],
+				clamping == null ? null : clamping[slot], outValid[slot], offset);
+			frozen.evaluateBlock(input, output, new PredictionState());
+			for (int o = 0; o < numOutputs; o++) {
+			    if (parallelEnc[o]) {
+				float[] src = (o == 0) ? predictions[slot] : clamping[slot];
+				encoded[o][ti] = writers[o].encodeChunkFloat(src, outValid[slot], offset, cRows, nc);
+			    }
+			}
+			return null;
+		    }));
+		}
+		awaitAll(evals);
+
+		if (pendingWrites != null) {
+		    awaitAll(pendingWrites);
+		    pendingWrites = null;
+		}
+		List<Future<Void>> nextWrites = new ArrayList<Future<Void>>(numOutputs);
+		for (int o = 0; o < numOutputs; o++) {
+		    final int oi = o;
+		    nextWrites.add(writerPool.submit(() -> {
+			if (parallelEnc[oi]) {
+			    for (int t = 0; t < chunks; t++) writers[oi].writeEncodedChunk(encoded[oi][t]);
+			} else {
+			    float[] src = (oi == 0) ? predictions[slot] : clamping[slot];
+			    writers[oi].writeStripFloat(src, outValid[slot], rows, nc);
+			}
+			return null;
+		    }));
+		}
+		pendingWrites = nextWrites;
+	    }
+	    if (pendingWrites != null) {
+		awaitAll(pendingWrites);
+		pendingWrites = null;
+	    }
+	} finally {
+	    pool.shutdownNow();
+	    stopAndAwait(writerPool);
+	    for (GridWriter writer : writers) {
+		if (writer != null) {
+		    try { writer.close(); } catch (IOException ignored) { }
+		}
+	    }
+	}
+    }
+
+    /** Projects multiple independent models in one shared-read, double-buffered parallel pass. */
+    static boolean projectBatchParallel(Params params, String gridDir, String[] lambdaFiles,
+	    double[] entropies, String[] outFiles, int useThreads) throws IOException {
+	if (useThreads <= 1 || lambdaFiles == null || lambdaFiles.length < 2
+		|| gridDir == null || new File(gridDir).isFile()) {
+	    return false;
+	}
+	final int batch = lambdaFiles.length;
+	final Map<String, Grid> sharedGrids = new HashMap<String, Grid>();
+	final Project[] projects = new Project[batch];
+	final ProjectedGrid[] frozen = new ProjectedGrid[batch];
+	final Grid[] outGrids = new Grid[batch];
+	final boolean[] notScientific = new boolean[batch];
+	try {
+	    for (int m = 0; m < batch; m++) {
+		if (Utils.interrupt) return false;
+		projects[m] = new Project(params) {
+		    @Override Grid newGrid(String filename) throws IOException {
+			Grid cached = sharedGrids.get(filename);
+			if (cached != null) return cached;
+			Grid created = super.newGrid(filename);
+			if (created != null) sharedGrids.put(filename, created);
+			return created;
+		    }
+		};
+		projects[m].entropy = entropies[m];
+		projects[m].bufferFeatures = true;
+		Grid[] out = projects[m].projectGridForFile(lambdaFiles[m], gridDir, false);
+		if (out == null || out.length == 0 || !(out[0] instanceof ProjectedGrid)) return false;
+		ProjectedGrid original = (ProjectedGrid) out[0];
+		if (original.owner() != projects[m]) return false;
+		ProjectedGrid f = projects[m].new ProjectedGrid(original, false);
+		if (!canRunParallelStrip(f) || f.prior() != null) return false;
+		if (m > 0) {
+		    GridDimension d0 = frozen[0].getDimension();
+		    GridDimension dm = f.getDimension();
+		    if (dm.getnrows() != d0.getnrows() || dm.getncols() != d0.getncols()) return false;
+		}
+		Grid[] wrapped = projects[m].projectionGrids(f, false);
+		String outputName = f.config == null ? params.getString("outputformat") : f.config.outputName;
+		wrapped[0].name = wrapped[0].name + " " + outputName + " values";
+		outGrids[m] = wrapped[0];
+		notScientific[m] = f.config == null ? projects[m].cumulative() : f.config.format == CUMULATIVE;
+		frozen[m] = f;
+	    }
+
+	    final GridDimension dim = frozen[0].getDimension();
+	    final int nr = dim.getnrows(), nc = dim.getncols();
+	    final List<LazyGrid> uniqueGrids = new ArrayList<LazyGrid>();
+	    final IdentityHashMap<Grid, Integer> gridIndices = new IdentityHashMap<Grid, Integer>();
+	    final int[][] modelVarToUnique = new int[batch][];
+	    final int[][] modelUniqueIndices = new int[batch][];
+	    for (int m = 0; m < batch; m++) {
+		VariableValue[] vars = frozen[m].variables;
+		modelVarToUnique[m] = new int[vars.length];
+		LinkedHashSet<Integer> seenUnique = new LinkedHashSet<Integer>();
+		for (int v = 0; v < vars.length; v++) {
+		    Grid g = vars[v].grid;
+		    Integer idx = gridIndices.get(g);
+		    if (idx == null) {
+			idx = Integer.valueOf(uniqueGrids.size());
+			gridIndices.put(g, idx);
+			uniqueGrids.add((LazyGrid) g);
+		    }
+		    modelVarToUnique[m][v] = idx.intValue();
+		    seenUnique.add(idx);
+		}
+		modelUniqueIndices[m] = new int[seenUnique.size()];
+		int k = 0;
+		for (Integer idx : seenUnique) modelUniqueIndices[m][k++] = idx.intValue();
+	    }
+
+	    final int uniqueCount = uniqueGrids.size();
+	    final int stripRows = Math.max(1, Math.min(64,
+		    (int) (6_000_000L / Math.max(1L, (long) nc * Math.max(1, uniqueCount + batch)))));
+	    final int slots = 2;
+	    final float[][][] stripVals = new float[slots][uniqueCount][stripRows * nc];
+	    final boolean[][][] stripValid = new boolean[slots][uniqueCount][stripRows * nc];
+	    final float[][][][] modelVarArrays = new float[slots][batch][][];
+	    for (int s = 0; s < slots; s++) {
+		for (int m = 0; m < batch; m++) {
+		    modelVarArrays[s][m] = new float[modelVarToUnique[m].length][];
+		    for (int v = 0; v < modelVarToUnique[m].length; v++) {
+			modelVarArrays[s][m][v] = stripVals[s][modelVarToUnique[m][v]];
+		    }
+		}
+	    }
+	    final boolean[][][] modelCombinedValid = new boolean[slots][batch][stripRows * nc];
+	    final float[][][] modelPreds = new float[slots][batch][stripRows * nc];
+	    final boolean[][][] modelOutValid = new boolean[slots][batch][stripRows * nc];
+
+	    final GridWriter[] writers = new GridWriter[batch];
+	    final boolean[] parallelEnc = new boolean[batch];
+	    ExecutorService pool = Executors.newFixedThreadPool(useThreads);
+	    ExecutorService writerPool = Executors.newFixedThreadPool(Math.min(batch, useThreads));
+	    List<Future<Void>> pendingWrites = null;
+	    Utils.reportDoing("Projecting batch (" + batch + " models)...");
+	    try {
+		for (int m = 0; m < batch; m++) {
+		    writers[m] = new GridWriter(outGrids[m], outFiles[m], notScientific[m]);
+		    parallelEnc[m] = writers[m].prepareParallelEncode();
+		}
+		int stripIndex = 0;
+		for (int r0 = 0; r0 < nr; r0 += stripRows, stripIndex++) {
+		    if (Utils.interrupt) break;
+		    Utils.reportProgress((r0 * 100) / (double) nr);
+		    final int slot = stripIndex & 1;
+		    final int firstRow = r0;
+		    final int rows = Math.min(stripRows, nr - r0);
+		    if (uniqueCount > 0) {
+			List<Future<Void>> reads = new ArrayList<Future<Void>>(uniqueCount);
+			for (int u = 0; u < uniqueCount; u++) {
+			    final int idx = u;
+			    reads.add(pool.submit(() -> {
+				LazyGrid g = uniqueGrids.get(idx);
+				float nodata = (float) g.getNODATA_value();
+				float[] destV = stripVals[slot][idx];
+				boolean[] destMask = stripValid[slot][idx];
+				for (int dr = 0; dr < rows; dr++) {
+				    float[] row = g.rowValues(firstRow + dr);
+				    int base = dr * nc;
+				    System.arraycopy(row, 0, destV, base, nc);
+				    for (int c = 0; c < nc; c++) destMask[base + c] = (row[c] != nodata);
+				}
+				return null;
+			    }));
+			}
+			awaitAll(reads);
+		    }
+
+		    final int rowChunks = Math.max(1, Math.min(rows, (useThreads + batch - 1) / batch));
+		    final GridWriter.EncodedChunk[][] encoded = new GridWriter.EncodedChunk[batch][rowChunks];
+		    List<Future<Void>> evals = new ArrayList<Future<Void>>(batch * rowChunks);
+		    for (int m = 0; m < batch; m++) {
+			final int mi = m;
+			final int[] mUnique = modelUniqueIndices[mi];
+			for (int t = 0; t < rowChunks; t++) {
+			    final int ti = t;
+			    final int cRow0 = rows * ti / rowChunks;
+			    final int cRows = rows * (ti + 1) / rowChunks - cRow0;
+			    final int offset = cRow0 * nc;
+			    final int cells = cRows * nc;
+			    evals.add(pool.submit(() -> {
+				if (mUnique.length == 0) {
+				    Arrays.fill(modelCombinedValid[slot][mi], offset, offset + cells, true);
+				} else {
+				    System.arraycopy(stripValid[slot][mUnique[0]], offset, modelCombinedValid[slot][mi], offset, cells);
+				    for (int u = 1; u < mUnique.length; u++) {
+					boolean[] mask = stripValid[slot][mUnique[u]];
+					for (int k = offset, end = offset + cells; k < end; k++) {
+					    modelCombinedValid[slot][mi][k] &= mask[k];
+					}
+				    }
+				}
+				PredictionInput in = new PredictionInput(modelVarArrays[slot][mi], modelCombinedValid[slot][mi], null,
+					firstRow + cRow0, 0L, cRows, nc, offset);
+				PredictionOutput out = new PredictionOutput(modelPreds[slot][mi], null, modelOutValid[slot][mi], offset);
+				frozen[mi].evaluateBlock(in, out, new PredictionState());
+				if (parallelEnc[mi]) {
+				    encoded[mi][ti] = writers[mi].encodeChunkFloat(modelPreds[slot][mi], modelOutValid[slot][mi], offset, cRows, nc);
+				}
+				return null;
+			    }));
+			}
+		    }
+		    awaitAll(evals);
+
+		    if (pendingWrites != null) {
+			awaitAll(pendingWrites);
+			pendingWrites = null;
+		    }
+		    List<Future<Void>> nextWrites = new ArrayList<Future<Void>>(batch);
+		    for (int m = 0; m < batch; m++) {
+			final int mi = m;
+			nextWrites.add(writerPool.submit(() -> {
+			    if (parallelEnc[mi]) {
+				for (int t = 0; t < rowChunks; t++) writers[mi].writeEncodedChunk(encoded[mi][t]);
+			    } else {
+				writers[mi].writeStripFloat(modelPreds[slot][mi], modelOutValid[slot][mi], rows, nc);
+			    }
+			    return null;
+			}));
+		    }
+		    pendingWrites = nextWrites;
+		}
+		if (pendingWrites != null) {
+		    awaitAll(pendingWrites);
+		    pendingWrites = null;
+		}
+		return true;
+	    } finally {
+		pool.shutdownNow();
+		stopAndAwait(writerPool);
+		for (GridWriter writer : writers) {
+		    if (writer != null) {
+			try { writer.close(); } catch (IOException ignored) { }
+		    }
+		}
+	    }
+	} finally {
+	    for (Grid g : sharedGrids.values()) {
+		if (g instanceof LazyGrid) {
+		    try { ((LazyGrid) g).close(); } catch (IOException ignored) { }
+		}
+	    }
+	}
+    }
+
+    private static void stopAndAwait(ExecutorService pool) {
+	if (pool == null) return;
+	pool.shutdown();
+	boolean interrupted = Thread.interrupted();
+	try {
+	    while (!pool.isTerminated()) {
+		try { pool.awaitTermination(1, TimeUnit.SECONDS); }
+		catch (InterruptedException e) { interrupted = true; }
+	    }
+	} finally {
+	    if (interrupted) Thread.currentThread().interrupt();
+	}
+    }
+
+    private static void awaitAll(List<Future<Void>> futures) throws IOException {
+	for (Future<Void> f : futures) {
+	    try { f.get(); }
+	    catch (ExecutionException failure) {
+		Throwable cause = failure.getCause();
+		if (cause instanceof IOException) throw (IOException) cause;
+		if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+		if (cause instanceof Error) throw (Error) cause;
+		throw new IOException(cause);
+	    } catch (InterruptedException interrupted) {
+		Thread.currentThread().interrupt();
+		throw new IOException("Interrupted during parallel projection", interrupted);
+	    }
+	}
     }
 
     public HashSet gridNames() {

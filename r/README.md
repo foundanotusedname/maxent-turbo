@@ -99,8 +99,13 @@ maxent_artifact_table(result)
 maxent_binary_products(result)
 ```
 
-`maxent_scenario()` accepts a named vector of GeoTIFF/MXE paths, a directory
-whose file stems match the model variables, or a named `terra::SpatRaster`. Use
+`maxent_scenario()` accepts a named vector of GeoTIFF/MXE/ASC/GRD/BIL paths, a
+directory whose file stems match the model variables, or a named
+`terra::SpatRaster`. Pass `product_ids` to override the top-level `products`
+list for a specific scenario (for example, emitting only binary GeoTIFFs for
+future scenarios). Use `input_verification = "none"` in
+`maxent_matrix_request()` or `skip_input_audit = TRUE` in `maxent_train()` to
+skip full source-raster SHA-256 hashing on very large grids. Use
 `raster_directory` to export an in-memory or multiband `SpatRaster` as
 single-band GeoTIFFs (keep those files intact for the lifetime of the job).
 

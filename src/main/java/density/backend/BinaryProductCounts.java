@@ -11,8 +11,8 @@ import java.util.List;
 final class BinaryProductCounts {
     private final long[][] counts;
 
-    BinaryProductCounts(MatrixRequest request, Path work, long committed) throws IOException {
-        counts = new long[request.models.size()][request.products.size()];
+    BinaryProductCounts(MatrixRequest request, MatrixRequest.Scenario scenario, Path work, long committed) throws IOException {
+        counts = new long[request.models.size()][scenario.products.size()];
         if (committed == 0) return;
         Object value = Json.read(checkpoint(work, committed)).get("counts");
         if (!(value instanceof List) || ((List<?>) value).size() != counts.length)

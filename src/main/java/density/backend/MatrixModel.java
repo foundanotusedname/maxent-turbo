@@ -10,6 +10,7 @@ import java.util.concurrent.RecursiveAction;
 final class MatrixModel {
     final MatrixRequest.Model model;
     private final MatrixRequest request;
+    private final MatrixRequest.Scenario scenario;
     private final MatrixKernel[] kernels;
     private final String[][] variables;
     private final List<List<String>> dependencies;
@@ -17,10 +18,11 @@ final class MatrixModel {
     private final boolean predictionMean, predictionStd, clampMean, clampStd;
     private final int suitablePixel;
 
-    MatrixModel(MatrixRequest.Model model, MatrixRequest request, boolean prior, Map<String,MatrixKernel> parsed)
-            throws IOException {
+    MatrixModel(MatrixRequest.Model model, MatrixRequest request, MatrixRequest.Scenario scenario,
+                boolean prior, Map<String,MatrixKernel> parsed) throws IOException {
         this.model = model;
         this.request = request;
+        this.scenario = scenario;
         this.prior = prior;
         kernels = new MatrixKernel[model.members.size()];
         variables = new String[kernels.length][];
@@ -51,7 +53,7 @@ final class MatrixModel {
     }
 
     private boolean needs(boolean clamping, MatrixRequest.Statistic statistic) {
-        for (MatrixRequest.Product product : request.products)
+        for (MatrixRequest.Product product : scenario.products)
             if ((product.kind == MatrixRequest.Kind.CLAMPING) == clamping && product.statistic == statistic) return true;
         return false;
     }
@@ -92,11 +94,18 @@ final class MatrixModel {
 
     byte[][] evaluate(Binding input, GeoTiffWriter.Layout[] layouts, long block, int rowTasks,
                       LegacyProjectionSummary summary, long[] suitableCells) {
+        return evaluate(input, layouts, block, rowTasks, summary, suitableCells, CancellationMonitor.none());
+    }
+
+    byte[][] evaluate(Binding input, GeoTiffWriter.Layout[] layouts, long block, int rowTasks,
+                      LegacyProjectionSummary summary, long[] suitableCells, CancellationMonitor cancel) {
+        CancellationMonitor monitor = cancel != null ? cancel : CancellationMonitor.none();
+        monitor.check("Matrix projection");
         int rows = layouts[0].blockRows(block), columns = layouts[0].blockColumns(block);
         int cells = Math.multiplyExact(rows, columns);
         long row = layouts[0].blockRow(block), column = layouts[0].blockColumn(block);
         float[][] values = new float[kernels.length][cells];
-        float[][] clamping = request.clamp ? new float[kernels.length][cells] : null;
+        float[][] clamping = scenario.clamp ? new float[kernels.length][cells] : null;
         boolean[][] valid = new boolean[kernels.length][cells];
         byte[][] products = new byte[layouts.length][];
         int[] noData = new int[layouts.length];
@@ -106,8 +115,8 @@ final class MatrixModel {
                     ? Float.floatToRawIntBits(Float.parseFloat(layouts[p].noData)) : Integer.parseInt(layouts[p].noData);
         }
         if (rowTasks <= 1 || rows <= 1) {
-            evaluateRows(input, row, column, rows, columns, 0, values, clamping, valid);
-            encodeRows(layouts, 0, rows, columns, values, clamping, valid, products, noData, suitableCells);
+            evaluateRows(input, row, column, rows, columns, 0, values, clamping, valid, monitor);
+            encodeRows(layouts, 0, rows, columns, values, clamping, valid, products, noData, suitableCells, monitor);
         } else {
             int chunks = Math.min(rowTasks, rows);
             long[][] counts = suitableCells == null ? null : new long[chunks][layouts.length];
@@ -118,8 +127,8 @@ final class MatrixModel {
                 long[] chunkCounts = counts == null ? null : counts[i];
                 actions.add(new RecursiveAction() {
                     @Override protected void compute() {
-                        evaluateRows(input, row + first, column, count, columns, first * columns, values, clamping, valid);
-                        encodeRows(layouts, first, count, columns, values, clamping, valid, products, noData, chunkCounts);
+                        evaluateRows(input, row + first, column, count, columns, first * columns, values, clamping, valid, monitor);
+                        encodeRows(layouts, first, count, columns, values, clamping, valid, products, noData, chunkCounts, monitor);
                     }
                 });
             }
@@ -128,13 +137,14 @@ final class MatrixModel {
                 for (int p = 0; p < chunk.length; p++) suitableCells[p] += chunk[p];
         }
         if (summary != null) summary.add(layouts[0].geometry, row, rows, columns, layouts[0].blockWidth,
-                products[request.summaryProduct], clamping, valid);
+                products[scenario.summaryProduct], clamping, valid);
         return products;
     }
 
     private void evaluateRows(Binding input, long row, long column, int rows, int columns, int offset,
-                              float[][] values, float[][] clamping, boolean[][] valid) {
+                              float[][] values, float[][] clamping, boolean[][] valid, CancellationMonitor monitor) {
         for (int m = 0; m < kernels.length; m++) {
+            monitor.check("Matrix projection");
             kernels[m].newWorker().evaluate(input.values[m], input.valid[m], input.prior, row, column, rows, columns,
                     offset, values[m], clamping == null ? null : clamping[m], valid[m], offset);
             if (request.profile == PipelineProductProfile.LEGACY) {
@@ -149,7 +159,9 @@ final class MatrixModel {
     }
 
     private void encodeRows(GeoTiffWriter.Layout[] layouts, int first, int rows, int columns, float[][] values,
-                            float[][] clamping, boolean[][] valid, byte[][] output, int[] noData, long[] suitableCells) {
+                            float[][] clamping, boolean[][] valid, byte[][] output, int[] noData, long[] suitableCells,
+                            CancellationMonitor monitor) {
+        monitor.check("Matrix projection");
         for (int row = first; row < first + rows; row++) {
             int source = row * columns;
             int target = row * layouts[0].blockWidth;
@@ -160,14 +172,15 @@ final class MatrixModel {
                 float cMean = clampMean ? PipelineProductProfile.mean(clamping, valid, cell) : Float.NaN;
                 float cStd = clampStd ? PipelineProductProfile.std(clamping, valid, cell, cMean) : Float.NaN;
                 for (int p = 0; p < output.length; p++) {
-                    MatrixRequest.Product product = request.products.get(p);
+                    int globalIdx = scenario.productIndices[p];
+                    MatrixRequest.Product product = scenario.products.get(p);
                     boolean clamp = product.kind == MatrixRequest.Kind.CLAMPING;
-                    int member = model.productMembers[p];
+                    int member = model.productMembers[globalIdx];
                     float value;
                     if (member >= 0) value = valid[member][cell] ? (clamp ? clamping : values)[member][cell] : Float.NaN;
                     else if (product.statistic == MatrixRequest.Statistic.STD) value = clamp ? cStd : std;
                     else value = clamp ? cMean : mean;
-                    int bits = encode(value, product.kind, model.thresholds[p], noData[p]);
+                    int bits = encode(value, product.kind, model.thresholds[globalIdx], noData[p]);
                     put(output[p], target + column, layouts[p].sampleType.bytes, bits);
                     if (suitableCells != null && bits == suitablePixel && product.kind == MatrixRequest.Kind.BINARY)
                         suitableCells[p]++;

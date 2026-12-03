@@ -21,9 +21,23 @@ import static density.desktop.DesktopForms.row;
 import static density.desktop.DesktopForms.section;
 
 final class DesktopOutput {
+    private static final String[] GLOBAL_MODES = {
+        DesktopTables.Scenarios.MODE_BOTH,
+        DesktopTables.Scenarios.MODE_CONTINUOUS,
+        DesktopTables.Scenarios.MODE_BINARY
+    };
+
     private final boolean training;
     private final DesktopForms.PathField directory = new DesktopForms.PathField(text("Output folder", "输出目录"), JFileChooser.DIRECTORIES_ONLY, "");
     private final JComboBox<String> scale = new JComboBox<>(DesktopModels.SCALES.toArray(new String[0]));
+    private final JComboBox<String> outputMode = new JComboBox<>(new String[]{
+        DesktopTables.Scenarios.modeLabel(DesktopTables.Scenarios.MODE_BOTH),
+        DesktopTables.Scenarios.modeLabel(DesktopTables.Scenarios.MODE_CONTINUOUS),
+        DesktopTables.Scenarios.modeLabel(DesktopTables.Scenarios.MODE_BINARY)
+    });
+    private final JCheckBox exportMean = new JCheckBox(text("Mean raster (mean.tif)", "连续均值图 (mean.tif)"), true);
+    private final JCheckBox exportStddev = new JCheckBox(text("StdDev raster (stddev.tif, multi-fold)", "标准差图 (stddev.tif，多折时输出)"), true);
+    private final JCheckBox exportClamping = new JCheckBox(text("Clamping diff (clamping.tif)", "钳制差值图 (clamping.tif)"), false);
     private final Map<String,JCheckBox> rules = new LinkedHashMap<>();
     private final JCheckBox custom = new JCheckBox(text("Custom threshold", "自定义阈值"));
     private final JTextField value = new JTextField(7);
@@ -34,6 +48,8 @@ final class DesktopOutput {
         this.training = training;
         scale.setMaximumSize(new java.awt.Dimension(220, scale.getPreferredSize().height));
         scale.setPreferredSize(new java.awt.Dimension(220, scale.getPreferredSize().height));
+        outputMode.setMaximumSize(new java.awt.Dimension(220, outputMode.getPreferredSize().height));
+        outputMode.setPreferredSize(new java.awt.Dimension(220, outputMode.getPreferredSize().height));
         for (String alias : DesktopModels.RULES.keySet()) rules.put(alias, new JCheckBox(alias));
         custom.addActionListener(e -> value.setEnabled(custom.isSelected()));
         value.setEnabled(false);
@@ -59,6 +75,18 @@ final class DesktopOutput {
                 + "• Cumulative (累积概率质量)：累加预测分数不高于该像元的模型质量，取值 0 到 100。\n"
                 + "• Raw (原始相对指数)：以训练背景点归一化后的原始指数值。\n"
                 + "（注：所有二值化阈值均自动匹配所选输出尺度）")));
+        add(panel, labeled(text("Global output mode", "全局默认输出模式"), outputMode,
+                text("Default GeoTIFF output mode for scenarios set to 'Follow global'. 'Binary only' allocates 1-byte UINT8 output channels and skips all Float32 continuous rasters. Individual scenarios can override this mode in the scenario table.",
+                    "为情景表中选择「跟随全局」的情景指定默认 GeoTIFF 输出模式。「仅二值」仅分配 1 字节 UINT8 通道，不压缩也不写出任何 Float32 连续图。可在情景表中按情景单独覆写。")));
+        add(panel, help(exportMean, text("Mean continuous GeoTIFF", "连续均值 GeoTIFF"),
+                text("Writes Deflate-compressed Float32 mean suitability GeoTIFF (mean.tif) for continuous or continuous+binary scenarios.",
+                    "为「仅连续」或「连续 + 二值」情景输出 Deflate 压缩的 Float32 连续均值 GeoTIFF（mean.tif）。")));
+        add(panel, help(exportStddev, text("Standard deviation GeoTIFF", "标准差 GeoTIFF"),
+                text("Writes Deflate-compressed Float32 standard deviation GeoTIFF (stddev.tif) when models have multiple replicates.",
+                    "多折模型在「仅连续」或「连续 + 二值」情景下输出 Deflate 压缩的 Float32 标准差 GeoTIFF（stddev.tif）。")));
+        add(panel, help(exportClamping, text("Clamping difference GeoTIFF", "钳制差值 GeoTIFF"),
+                text("Exports clamping.tif showing the effect of clamping on continuous predictions (never written for binary-only scenarios).",
+                    "为包含连续图的情景额外导出钳制差值 GeoTIFF（clamping.tif）；「仅二值」情景不会写出该图。")));
         add(panel, help(new JLabel(text("Binary thresholds", "二值化阈值 (Binary Thresholds)")), text("Binary thresholds", "二值化阈值"),
                 text("Valid cells that meet or exceed the threshold are classified as suitable (1). Rule thresholds come from the model archive and must match the model members and output scale.",
                     "预测值达到或超过阈值的有效像元划为适生 (1)，否则为不适生 (0)。阈值规则来自模型训练评价表，自动匹配对应输出尺度。")));
@@ -127,11 +155,30 @@ final class DesktopOutput {
                 : text("The selected models support these rules.", "所选模型支持这些规则。"));
     }
 
+    String globalOutputMode() {
+        int idx = outputMode.getSelectedIndex();
+        return idx >= 0 && idx < GLOBAL_MODES.length ? GLOBAL_MODES[idx] : DesktopTables.Scenarios.MODE_BOTH;
+    }
+
+    void setGlobalOutputMode(String mode) {
+        for (int i = 0; i < GLOBAL_MODES.length; i++) {
+            if (GLOBAL_MODES[i].equalsIgnoreCase(mode)) {
+                outputMode.setSelectedIndex(i);
+                return;
+            }
+        }
+        outputMode.setSelectedIndex(0);
+    }
+
     void populate(Map<String,Object> config) {
         Path output = directory.value();
         if (output == null) throw new IllegalArgumentException(text("Select an output folder.", "请选择输出目录。"));
         config.put("outputDirectory", output);
         config.put("outputScale", scale.getSelectedItem());
+        config.put("outputMode", globalOutputMode());
+        config.put("exportMean", exportMean.isSelected());
+        config.put("exportStddev", exportStddev.isSelected());
+        config.put("clampingProduct", exportClamping.isSelected());
         List<String> selected = new ArrayList<>();
         for (Map.Entry<String,JCheckBox> entry : rules.entrySet()) {
             JCheckBox check = entry.getValue();

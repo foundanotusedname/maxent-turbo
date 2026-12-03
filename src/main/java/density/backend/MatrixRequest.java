@@ -40,7 +40,7 @@ final class MatrixRequest {
         parallelism = JobService.integer(request.getOrDefault("parallelism", 1), "parallelism", 1, 128);
         outputScale = choice(request.getOrDefault("outputScale", "cloglog"), "outputScale", "raw", "logistic", "cloglog", "cumulative");
         profile = PipelineProductProfile.parse(request.get("productProfile"), outputScale);
-        verification = choice(request.getOrDefault("inputVerification", "blocks"), "inputVerification", "blocks", "sha256");
+        verification = choice(request.getOrDefault("inputVerification", "blocks"), "inputVerification", "none", "blocks", "sha256");
 
         Set<String> productIds = new HashSet<String>();
         for (Object value : list(request, "products")) products.add(new Product(Json.object(value), this, productIds));
@@ -74,11 +74,9 @@ final class MatrixRequest {
             maxMembers = Math.max(maxMembers, model.members.size());
         }
         modelBytes = parsedBytes;
-        int productBytes = 0;
-        for (Product product : products) productBytes = Math.addExact(productBytes, product.bytes(profile));
         Set<String> scenarioIds = new HashSet<String>(), paths = new HashSet<String>();
         for (Object value : list(request, "scenarios")) {
-            Scenario scenario = new Scenario(Json.object(value), this, scenarioIds, variables, inputs, maxMembers, productBytes);
+            Scenario scenario = new Scenario(Json.object(value), this, scenarioIds, variables, inputs, maxMembers);
             if (!paths.add(scenario.folder.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Conflicting scenario output folder: " + scenario.folder);
             scenarios.add(scenario);
         }
@@ -123,13 +121,17 @@ final class MatrixRequest {
     Map<String,Object> description() {
         List<Object> items = new ArrayList<Object>();
         List<Object> modelItems = new ArrayList<Object>();
-        for (Scenario scenario : scenarios) items.add(scenario.description());
+        long totalProducts = 0;
+        for (Scenario scenario : scenarios) {
+            items.add(scenario.description());
+            totalProducts += (long) models.size() * scenario.products.size();
+        }
         for (Model model : models) modelItems.add(JobStore.map("id", model.id, "packageId", model.archive.packageId(),
                 "members", model.memberIds(), "variables", model.dependencies(), "effectiveOptions", model.options));
         Map<String,Object> result = JobStore.map("schemaVersion", 1, "outputDirectory", output.toString(), "outputScale", outputScale,
                 "productProfile", profile == PipelineProductProfile.LEGACY ? "legacy-uint16" : "native-float32",
                 "memoryBudgetMiB", memoryMiB, "workerHeapMiB", workerHeapMiB, "parallelism", parallelism,
-                "modelBytes", modelBytes, "productCount", (long) models.size() * products.size() * scenarios.size(),
+                "modelBytes", modelBytes, "productCount", totalProducts,
                 "scenarios", items, "models", modelItems, "inputVerification", verification);
         if (speciesFirst) {
             result.put("outputLayout", "species-first");
@@ -142,6 +144,10 @@ final class MatrixRequest {
         final String id, folder;
         final Map<String,SharedScenarioSource.Layer> layers = new LinkedHashMap<String,SharedScenarioSource.Layer>();
         final Map<Path,SharedScenarioSource.Layer> distinct = new LinkedHashMap<Path,SharedScenarioSource.Layer>();
+        final List<Product> products;
+        final int[] productIndices;
+        final int summaryProduct;
+        final boolean clamp;
         final GridGeometry grid;
         final StripPlanner strips;
         final GeoTiffWriter.Layout[] layouts;
@@ -149,8 +155,8 @@ final class MatrixRequest {
         final long nativeBlocks;
 
         Scenario(Map<String,Object> value, MatrixRequest request, Set<String> ids, Set<String> required,
-                 List<Path> inputs, int maxMembers, int productBytes) throws IOException {
-            keys(value, "id", "layers", "prior", "epsg", "projectedCrs", "legacyPath");
+                 List<Path> inputs, int maxMembers) throws IOException {
+            keys(value, "id", "layers", "prior", "epsg", "projectedCrs", "legacyPath", "productIds");
             id = uniqueId(value.get("id"), "scenario id", ids);
             Map<String,Object> named = Json.object(value.get("layers"));
             if (!named.keySet().containsAll(required)) {
@@ -158,6 +164,41 @@ final class MatrixRequest {
                 absent.removeAll(named.keySet());
                 throw new IllegalArgumentException("Scenario " + id + " lacks variables " + absent);
             }
+            if (value.containsKey("productIds")) {
+                Map<String,Integer> byId = new LinkedHashMap<String,Integer>();
+                for (int i = 0; i < request.products.size(); i++) byId.put(request.products.get(i).id, i);
+                List<?> selected = list(value, "productIds");
+                List<Product> chosen = new ArrayList<Product>(selected.size());
+                int[] indices = new int[selected.size()];
+                Set<String> seen = new HashSet<String>();
+                for (int i = 0; i < selected.size(); i++) {
+                    String pid = string(selected.get(i), "scenario productId");
+                    Integer globalIdx = byId.get(pid);
+                    if (globalIdx == null) throw new IllegalArgumentException("Scenario " + id + " references unknown productId: " + pid);
+                    if (!seen.add(pid)) throw new IllegalArgumentException("Scenario " + id + " duplicates productId: " + pid);
+                    chosen.add(request.products.get(globalIdx.intValue()));
+                    indices[i] = globalIdx.intValue();
+                }
+                this.products = Collections.unmodifiableList(chosen);
+                this.productIndices = indices;
+            } else {
+                this.products = Collections.unmodifiableList(new ArrayList<Product>(request.products));
+                int[] indices = new int[request.products.size()];
+                for (int i = 0; i < indices.length; i++) indices[i] = i;
+                this.productIndices = indices;
+            }
+            int localSummary = -1;
+            if (profile == PipelineProductProfile.LEGACY) {
+                for (int i = 0; i < this.products.size(); i++) {
+                    Product product = this.products.get(i);
+                    if (product.kind == Kind.BINARY && product.statistic == Statistic.MEAN) { localSummary = i; break; }
+                }
+            }
+            summaryProduct = localSummary;
+            clamp = summaryProduct >= 0 || this.products.stream().anyMatch(p -> p.kind == Kind.CLAMPING);
+            int scenarioProductBytes = 0;
+            for (Product product : this.products) scenarioProductBytes = Math.addExact(scenarioProductBytes, product.bytes(profile));
+
             int epsg = value.containsKey("epsg") ? JobService.integer(value.get("epsg"), "epsg", 1024, 32766) : 0;
             boolean projected = bool(value, "projectedCrs", false);
             if (request.speciesFirst && value.containsKey("legacyPath"))
@@ -183,11 +224,11 @@ final class MatrixRequest {
             // The planned worker heap is lower than the whole-process budget on every supported JVM.
             int effective = Math.min(memoryMiB, (int) (workerHeapMiB * 0.85) + 112);
             strips = StripPlanner.plan(grid, effective, parallelism, models.size(), distinct.size(),
-                    maxMembers, products.size(), productBytes, readerBytes, modelBytes);
+                    maxMembers, this.products.size(), scenarioProductBytes, readerBytes, modelBytes);
             GridGeometry productGrid = profile.outputGrid(grid);
-            layouts = new GeoTiffWriter.Layout[products.size()];
+            layouts = new GeoTiffWriter.Layout[this.products.size()];
             for (int i = 0; i < layouts.length; i++) {
-                Product p = products.get(i);
+                Product p = this.products.get(i);
                 layouts[i] = new GeoTiffWriter.Layout(productGrid, p.type(profile), p.codec, p.level,
                         strips.width, strips.height, p.noData(profile, distinct.values()), p.forceBigTiff, profile.tags(), p.predictor);
             }
@@ -210,7 +251,7 @@ final class MatrixRequest {
             List<Object> outputs = new ArrayList<Object>();
             for (int i = 0; i < layouts.length; i++) {
                 GeoTiffWriter.Layout layout = layouts[i];
-                outputs.add(JobStore.map("id", products.get(i).id, "type", layout.sampleType.name(),
+                outputs.add(JobStore.map("id", this.products.get(i).id, "type", layout.sampleType.name(),
                         "codec", layout.compression.name(), "noData", layout.noData, "bigTiff", layout.bigTiff,
                         "predictor", layout.predictor));
             }

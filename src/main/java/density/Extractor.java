@@ -24,6 +24,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 package density;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 public class Extractor extends GridSet {
     static String cacheDirectoryName = "maxent.cache";
@@ -161,6 +162,7 @@ public class Extractor extends GridSet {
 	    if (test.missingFields())
 		nsamples += (ntest = test.numSamples());
 	}
+	int threads = params == null ? 1 : Math.max(1, params.getint("threads"));
 	for (int i=0; i<ngrids; i++) {
 	    readingFile = files[i];
 	    cfiles[i] = CachedGridFilename(files[i], true);
@@ -169,7 +171,28 @@ public class Extractor extends GridSet {
 		readingFile = null;
 		return;
 	    }
-	    grids[i] = new LazyGrid(cfiles[i]);
+	    if (threads <= 1 || ngrids <= 1) grids[i] = new LazyGrid(cfiles[i]);
+	}
+	if (threads > 1 && ngrids > 1) {
+	    ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, ngrids));
+	    try {
+		List<Future<LazyGrid>> opened = new ArrayList<Future<LazyGrid>>(ngrids);
+		for (int i=0; i<ngrids; i++) {
+		    final String target = cfiles[i];
+		    opened.add(pool.submit(() -> new LazyGrid(target)));
+		}
+		for (int i=0; i<ngrids; i++) {
+		    readingFile = cfiles[i];
+		    try { grids[i] = opened.get(i).get(); }
+		    catch (ExecutionException failure) { throw unwrapIo(failure.getCause()); }
+		    catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while opening grids", interrupted);
+		    }
+		}
+	    } finally {
+		pool.shutdownNow();
+	    }
 	}
 	nr = dimension.getnrows();
 	nc = dimension.getncols();
@@ -245,40 +268,118 @@ public class Extractor extends GridSet {
 	int sample=0;
 	int chosen=0;
 	long seen=0;
-	double[] vals = new double[ngrids];
-	boolean[] hasData = new boolean[ngrids];
-	for (int r=0; r<nr; r++) {
-	    Utils.reportProgress((r*100)/(double)nr);
-	    if (Utils.interrupt) return 0;
-	    for (int c=0; c<nc; c++) {
-		while (sample < nsamples) {
-		    Rc rc = sampleextract[sample];
-		    if(rc.r != r || rc.c != c) break;
-		    extractSample(rc);
-		    sample++;
-		}
-		if (n==0) continue;
-		boolean hasAllData = true;
-		for (int j=0; j<ngrids; j++) {
-		    if (hasData[j] = grids[j].hasData(r,c))
-			vals[j] = grids[j].eval(r,c);
-		    else {
-			hasAllData = false;
-			break;
+	int threads = params == null ? 1 : Math.max(1, params.getint("threads"));
+	if (threads > 1 && ngrids > 1 && nr > 1 && n > 0) {
+	    int stripRows = Math.max(1, Math.min(64, (int) (4_000_000L / Math.max(1L, (long) nc * ngrids))));
+	    final float[][] stripVals = new float[ngrids][stripRows * nc];
+	    final boolean[][] stripHasData = new boolean[ngrids][stripRows * nc];
+	    final double[] vals = new double[ngrids];
+	    ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, ngrids));
+	    try {
+		for (int r0 = 0; r0 < nr; r0 += stripRows) {
+		    if (Utils.interrupt) return 0;
+		    final int firstRow = r0;
+		    final int rows = Math.min(stripRows, nr - r0);
+		    List<Future<Void>> futures = new ArrayList<Future<Void>>(ngrids);
+		    for (int j = 0; j < ngrids; j++) {
+			final int layer = j;
+			futures.add(pool.submit(() -> {
+			    LazyGrid grid = grids[layer];
+			    float nodata = (float) grid.getNODATA_value();
+			    float[] destVals = stripVals[layer];
+			    boolean[] destValid = stripHasData[layer];
+			    for (int dr = 0; dr < rows; dr++) {
+				float[] row = grid.rowValues(firstRow + dr);
+				int base = dr * nc;
+				System.arraycopy(row, 0, destVals, base, nc);
+				for (int c = 0; c < nc; c++) destValid[base + c] = (row[c] != nodata);
+			    }
+			    return null;
+			}));
+		    }
+		    for (int j = 0; j < ngrids; j++) {
+			try { futures.get(j).get(); }
+			catch (ExecutionException failure) {
+			    readingFile = fileNames == null ? readingFile : fileNames[j];
+			    Utils.fatalException("Error reading file " + readingFile, unwrapIo(failure.getCause()));
+			    return 0;
+			} catch (InterruptedException interrupted) {
+			    Thread.currentThread().interrupt();
+			    return 0;
+			}
+		    }
+		    for (int dr = 0; dr < rows; dr++) {
+			int r = firstRow + dr;
+			Utils.reportProgress((r * 100) / (double) nr);
+			if (Utils.interrupt) return 0;
+			int rowOffset = dr * nc;
+			for (int c = 0; c < nc; c++) {
+			    int cellOffset = rowOffset + c;
+			    while (sample < nsamples) {
+				Rc rc = sampleextract[sample];
+				if (rc.r != r || rc.c != c) break;
+				extractSampleFromStrip(rc, stripVals, stripHasData, cellOffset);
+				sample++;
+			    }
+			    boolean hasAllData = true;
+			    for (int j = 0; j < ngrids; j++) {
+				if (stripHasData[j][cellOffset]) vals[j] = stripVals[j][cellOffset];
+				else { hasAllData = false; break; }
+			    }
+			    if (hasAllData) {
+				seen++;
+				if (chosen < n)
+				    randextract[chosen++] = new Rc(r, c, (double[]) vals.clone());
+				else {
+				    long rnd = (seen < Integer.MAX_VALUE) ?
+					Utils.generator.nextInt((int) seen) :
+					Utils.generator.nextLong() % seen;
+				    if (rnd < n)
+					randextract[(int) rnd] = new Rc(r, c, (double[]) vals.clone());
+				}
+			    }
+			}
 		    }
 		}
-		if (hasAllData) {
-		    seen++;
-		    if (chosen<n)
-			randextract[chosen++] = 
-			    new Rc(r,c,(double[]) vals.clone());
-		    else {
-			long rnd = (seen < Integer.MAX_VALUE) ?
-			    Utils.generator.nextInt((int) seen) :
-			    Utils.generator.nextLong() % seen;
-			if(rnd < n)
-			    randextract[(int) rnd] =
+	    } finally {
+		pool.shutdownNow();
+	    }
+	} else {
+	    double[] vals = new double[ngrids];
+	    boolean[] hasData = new boolean[ngrids];
+	    for (int r=0; r<nr; r++) {
+		Utils.reportProgress((r*100)/(double)nr);
+		if (Utils.interrupt) return 0;
+		for (int c=0; c<nc; c++) {
+		    while (sample < nsamples) {
+			Rc rc = sampleextract[sample];
+			if(rc.r != r || rc.c != c) break;
+			extractSample(rc);
+			sample++;
+		    }
+		    if (n==0) continue;
+		    boolean hasAllData = true;
+		    for (int j=0; j<ngrids; j++) {
+			if (hasData[j] = grids[j].hasData(r,c))
+			    vals[j] = grids[j].eval(r,c);
+			else {
+			    hasAllData = false;
+			    break;
+			}
+		    }
+		    if (hasAllData) {
+			seen++;
+			if (chosen<n)
+			    randextract[chosen++] = 
 				new Rc(r,c,(double[]) vals.clone());
+			else {
+			    long rnd = (seen < Integer.MAX_VALUE) ?
+				Utils.generator.nextInt((int) seen) :
+				Utils.generator.nextLong() % seen;
+			    if(rnd < n)
+				randextract[(int) rnd] =
+				    new Rc(r,c,(double[]) vals.clone());
+			}
 		    }
 		}
 	    }
@@ -288,6 +389,42 @@ public class Extractor extends GridSet {
 	if (test!=null) test.createMaps();
 	makeCoords(chosen);
 	return chosen;
+    }
+
+    private void extractSampleFromStrip(Rc rc, float[][] stripVals, boolean[][] stripHasData, int cellOffset) {
+	SampleSet2 ss = rc.isTrain ? train : test;
+	boolean[] need = rc.isTrain ? trainNeedsGrid : testNeedsGrid;
+	Sample s = rc.sample;
+	double[] data = (double[]) ss.datamap.get(s);
+	boolean warned = false;
+	int cntmissing = 0;
+	for (int j = 0; j < ngrids; j++) {
+	    if (!need[j] && data[j] == SampleSet.NODATA_value) cntmissing++;
+	    if (!need[j]) continue;
+	    if (!stripHasData[j][cellOffset]) {
+		cntmissing++;
+		data[j] = SampleSet.NODATA_value;
+		if (warned) continue;
+		SampleSet2.warnPartialData(s.getLon(), s.getLat(),
+			new File(ss.sampleFile).getName(), layers[j].getName());
+		warned = true;
+	    } else {
+		data[j] = stripVals[j][cellOffset];
+	    }
+	}
+	rc.vals = data;
+	if (cntmissing == ngrids || cntmissing > 0 && !params.allowpartialdata()) {
+	    Utils.warn("Skipping sample at " + s.getLon() + ", " + s.getLat()
+		    + ((cntmissing == ngrids) ? " which has no environmental data" : ""));
+	    ss.removeSample(s);
+	}
+    }
+
+    private static IOException unwrapIo(Throwable cause) {
+	if (cause instanceof IOException) return (IOException) cause;
+	if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+	if (cause instanceof Error) throw (Error) cause;
+	return new IOException(cause);
     }
 
     void makeCoords(int chosen) {

@@ -101,6 +101,34 @@ class MatrixProjectorTest(unittest.TestCase):
         self.assertEqual(events[1]["scenario"], "当前")
         self.assertEqual(events[-1]["result"], result.to_dict())
 
+    def test_streaming_forwards_skip_audit_events_product_ids_and_asc_layers(self):
+        events = []
+        request = {
+            "schemaVersion": 1,
+            "outputDirectory": str(self.directory / "out"),
+            "inputVerification": "none",
+            "scenarios": [
+                {"id": "current", "layers": {"bio01": str(self.directory / "bio01.asc")}},
+                {
+                    "id": "future",
+                    "layers": {"bio01": str(self.directory / "future_bio01.asc")},
+                    "productIds": ["binary_p10"],
+                },
+            ],
+            "products": [
+                {"id": "mean", "kind": "continuous", "statistic": "mean"},
+                {"id": "binary_p10", "kind": "binary", "statistic": "mean", "threshold": "p10"},
+            ],
+        }
+        result = self.projector.run_streaming(request, on_progress=events.append)
+        self.assertEqual([e["event"] for e in events],
+                         ["task_start", "log", "progress", "scenario_complete", "task_complete"])
+        self.assertIn("Skipped source raster SHA-256 audit", events[1]["message"])
+        forwarded = result.to_dict()["request"]
+        self.assertEqual(forwarded["inputVerification"], "none")
+        self.assertEqual(forwarded["scenarios"][1]["productIds"], ["binary_p10"])
+        self.assertTrue(forwarded["scenarios"][0]["layers"]["bio01"].endswith(".asc"))
+
     def test_reports_backend_error_without_stderr_pipe_deadlock(self):
         events = []
         with self.assertRaises(MatrixError) as raised:

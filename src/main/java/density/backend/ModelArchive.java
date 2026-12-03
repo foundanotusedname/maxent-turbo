@@ -3,10 +3,14 @@ package density.backend;
 import density.ModelInspector;
 import density.Utils;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -70,6 +74,15 @@ public final class ModelArchive {
 
     /** Verify only the immutable manifest and the files needed to predict. */
     public static ModelArchive open(Path directory) throws IOException {
+        return open(directory, true);
+    }
+
+    /**
+     * Open a model archive. When {@code verifyDigests} is {@code true}, verifies SHA-256 digests of the
+     * core inference files; when {@code false}, validates manifest identity, paths, and exact byte lengths
+     * without re-hashing files already verified in the current run.
+     */
+    public static ModelArchive open(Path directory, boolean verifyDigests) throws IOException {
         Path root = directory.toAbsolutePath().normalize();
         if (!Files.isDirectory(root, NO_LINKS)) throw new IOException("Missing or symlinked model directory: " + root);
         try {
@@ -97,22 +110,35 @@ public final class ModelArchive {
                 String lambdaPath = prefix + "model.lambdas";
                 String omissionPath = prefix + "model_omission.csv";
                 if (!lambdaPath.equals(record.get("lambdas"))) throw new IOException("Unexpected lambdas path for " + id);
-                Path lambdas = verifyFile(root, lambdaPath, files);
+                Path lambdas = verifyFile(root, lambdaPath, files, verifyDigests);
                 if (!fileHash(files, lambdaPath).equals(record.get("lambdasSha256"))) throw new IOException("Member weight identity mismatch: " + id);
                 Path omission = null;
                 if (record.get("omission") != null) {
                     if (!omissionPath.equals(record.get("omission"))) throw new IOException("Unexpected omission path for " + id);
-                    omission = verifyFile(root, omissionPath, files);
+                    omission = verifyFile(root, omissionPath, files, verifyDigests);
                     if (!fileHash(files, omissionPath).equals(record.get("omissionSha256"))) throw new IOException("Member omission identity mismatch: " + id);
                 } else if (Files.exists(root.resolve(omissionPath), NO_LINKS)) throw new IOException("Undeclared omission table: " + id);
                 members.add(new Member(id, lambdas, omission, list(record.get("variables"))));
             }
             if (members.isEmpty()) throw new IOException("No weights in archive: " + root);
+            if (files.containsKey(RESULTS)) verifyFile(root, RESULTS, files, verifyDigests);
             list(manifest.get("thresholds"));
             return new ModelArchive(root, manifest, members, false);
         } catch (IllegalArgumentException | ClassCastException invalid) {
             throw new IOException("Malformed archive: " + root, invalid);
         }
+    }
+
+    /** Fast manifest-only identity check for same-volume hard-linked publications. */
+    public static boolean verifyManifestId(Path directory, String expectedPackageId) throws IOException {
+        Path root = directory.toAbsolutePath().normalize();
+        if (!Files.isDirectory(root, NO_LINKS)) return false;
+        Map<String,Object> manifest = Json.read(regular(root, MANIFEST));
+        if ("1".equals(Json.stringify(manifest.get("schemaVersion")))) {
+            return expectedPackageId != null && expectedPackageId.equals(manifest.get("modelId"));
+        }
+        return expectedPackageId != null && expectedPackageId.equals(manifest.get("packageId"))
+                && expectedPackageId.equals(identity(manifest));
     }
 
     /** Verify the full archival inventory, including report links and raw training artifacts. */
@@ -171,18 +197,67 @@ public final class ModelArchive {
                 members.add(filename.substring(0, filename.length() - ".lambdas".length()));
         }
         ModelArchive archive = seal(source, target, species, members, Collections.singleton(species), defaults,
-            JobStore.map("origin", "existing-maxent-outputs", "speciesId", species), Collections.emptyMap(), (Boolean) includeDiagnostics);
+            JobStore.map("origin", "existing-maxent-outputs", "speciesId", species), Collections.emptyMap(), (Boolean) includeDiagnostics, null, null);
         return archive.description();
+    }
+
+    static Map<String,List<String>> partitionDiagnostics(Path source, Set<String> sourceSpecies) throws IOException {
+        return partitionDiagnostics(source, sourceSpecies, null);
+    }
+
+    static Map<String,List<String>> partitionDiagnostics(Path source, Set<String> sourceSpecies,
+                                                         CancellationMonitor cancel) throws IOException {
+        if (cancel != null) cancel.check("Model archiving");
+        Path raw = source.toAbsolutePath().normalize();
+        List<String> all = inventory(raw, Integer.MAX_VALUE, cancel);
+        boolean hasResults = false;
+        Map<String,List<String>> owned = new HashMap<String,List<String>>();
+        for (String species : sourceSpecies) owned.put(species, new ArrayList<String>());
+        int seen = 0;
+        for (String relative : all) {
+            if (cancel != null && (++seen & 255) == 0) cancel.check("Model archiving");
+            if (relative.equals("maxentResults.csv")) {
+                hasResults = true;
+                continue;
+            }
+            String filename = Paths.get(relative).getFileName().toString();
+            String owner = ownerOf(sourceSpecies, filename);
+            if (!owner.isEmpty()) {
+                List<String> list = owned.get(owner);
+                if (list != null) list.add(relative);
+            }
+        }
+        if (hasResults) {
+            for (List<String> list : owned.values()) {
+                list.add("maxentResults.csv");
+                Collections.sort(list);
+            }
+        }
+        return owned;
     }
 
     static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
                              Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations) throws IOException {
-        return seal(source, destination, species, sourceMembers, sourceSpecies, defaults, training, observations, true);
+        return seal(source, destination, species, sourceMembers, sourceSpecies, defaults, training, observations, true, null, null);
+    }
+
+    static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
+                             Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations,
+                             List<String> precomputedDiagnostics) throws IOException {
+        return seal(source, destination, species, sourceMembers, sourceSpecies, defaults, training, observations, true, precomputedDiagnostics, null);
+    }
+
+    static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
+                             Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations,
+                             List<String> precomputedDiagnostics, CancellationMonitor cancel) throws IOException {
+        return seal(source, destination, species, sourceMembers, sourceSpecies, defaults, training, observations, true, precomputedDiagnostics, cancel);
     }
 
     private static ModelArchive seal(Path source, Path destination, String species, List<String> sourceMembers, Set<String> sourceSpecies,
                                      Map<String,Object> defaults, Map<String,Object> training, Map<String,Object> observations,
-                                     boolean includeDiagnostics) throws IOException {
+                                     boolean includeDiagnostics, List<String> precomputedDiagnostics,
+                                     CancellationMonitor cancel) throws IOException {
+        if (cancel != null) cancel.check("Model archiving");
         Path raw = source.toAbsolutePath().normalize();
         Path target = destination.toAbsolutePath().normalize();
         // Projection-only imports read the original weights and results directly, so a child job directory is safe.
@@ -205,19 +280,20 @@ public final class ModelArchive {
             List<Object> records = new ArrayList<Object>();
             Map<String,String> memberIds = new LinkedHashMap<String,String>();
             for (String name : names) {
+                if (cancel != null) cancel.check("Model archiving");
                 component(name);
                 String id = name.equals(species) ? "rep-0" : "rep-" + name.substring(species.length()+1);
                 memberIds.put(name, id);
                 String prefix = "kernels/" + id + "/";
                 String lambdas = prefix + "model.lambdas";
-                Path weights = copyFile(raw, name + ".lambdas", temporary, lambdas, files);
+                Path weights = copyFile(raw, name + ".lambdas", temporary, lambdas, files, cancel);
                 Map<String,Object> record = ModelInspector.inspect(weights);
                 record.putAll(JobStore.map("id", id, "sourceName", name, "lambdas", lambdas, "lambdasSha256", fileHash(files, lambdas),
                     "omission", null, "omissionSha256", null));
                 String sourceTable = name + "_omission.csv";
                 if (Files.exists(raw.resolve(sourceTable), NO_LINKS)) {
                     String table = prefix + "model_omission.csv";
-                    ModelBundle.validateOmission(copyFile(raw, sourceTable, temporary, table, files));
+                    ModelBundle.validateOmission(copyFile(raw, sourceTable, temporary, table, files, cancel));
                     record.put("omission", table);
                     record.put("omissionSha256", fileHash(files, table));
                 } else if ("cumulative".equals(prediction.get("outputformat"))) throw new IOException("Cumulative output requires " + sourceTable);
@@ -225,14 +301,23 @@ public final class ModelArchive {
             }
 
             if (includeDiagnostics) {
-                for (String relative : inventory(raw)) {
-                    String name = Paths.get(relative).getFileName().toString();
-                    if (relative.equals("maxentResults.csv") || relative.equals("maxent.log") || speciesOwns(species, sourceSpecies, name))
-                        copyFile(raw, relative, temporary, DIAGNOSTICS + relative, files);
+                if (precomputedDiagnostics != null) {
+                    for (String relative : precomputedDiagnostics) {
+                        if (cancel != null) cancel.check("Model archiving");
+                        copyFile(raw, relative, temporary, DIAGNOSTICS + relative, files, cancel);
+                    }
+                } else {
+                    for (String relative : inventory(raw, Integer.MAX_VALUE, cancel)) {
+                        if (cancel != null) cancel.check("Model archiving");
+                        String name = Paths.get(relative).getFileName().toString();
+                        if (relative.equals("maxentResults.csv") || speciesOwns(species, sourceSpecies, name))
+                            copyFile(raw, relative, temporary, DIAGNOSTICS + relative, files, cancel);
+                    }
                 }
             } else if (Files.exists(raw.resolve("maxentResults.csv"), NO_LINKS)) {
-                copyFile(raw, "maxentResults.csv", temporary, RESULTS, files);
+                copyFile(raw, "maxentResults.csv", temporary, RESULTS, files, cancel);
             }
+            if (cancel != null) cancel.check("Model archiving");
             Map<String,Object> diagnostics = diagnostics(raw, temporary, species, names, records, files, observations);
             if (!observations.isEmpty() && !"complete".equals(diagnostics.get("mode")))
                 throw new IOException("Original diagnostics missing for " + species + ": " + diagnostics.get("missing"));
@@ -244,11 +329,18 @@ public final class ModelArchive {
                 "predictionDefaults", prediction, "thresholds", thresholds, "diagnostics", diagnostics, "files", files);
             manifest.put("packageId", identity(manifest));
             FilesEx.writeJson(temporary.resolve(MANIFEST), manifest);
-            open(temporary).verifyContents();
             if (Files.exists(target, NO_LINKS)) throw new FileAlreadyExistsException(target.toString());
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             published = true;
-            return open(target);
+            List<Member> sealedMembers = new ArrayList<Member>(records.size());
+            for (Object item : records) {
+                Map<String,Object> record = Json.object(item);
+                String id = (String) record.get("id");
+                Path lambdas = target.resolve((String) record.get("lambdas"));
+                Path omission = record.get("omission") == null ? null : target.resolve((String) record.get("omission"));
+                sealedMembers.add(new Member(id, lambdas, omission, list(record.get("variables"))));
+            }
+            return new ModelArchive(target, manifest, sealedMembers, false);
         } finally {
             if (!published) removeTemporaryDirectory(temporary);
         }
@@ -268,6 +360,39 @@ public final class ModelArchive {
         }
         artifacts.add(JobStore.artifact(directory.resolve(MANIFEST)));
         return artifacts;
+    }
+
+    /** Returns only the core inference files (.lambdas, _omission.csv, maxentResults.csv, model.json). */
+    List<Object> coreArtifacts() throws IOException {
+        List<Object> artifacts = new ArrayList<Object>();
+        Map<String,Object> files = Json.object(manifest.get("files"));
+        if (legacy) {
+            for (String key : Arrays.asList("model.lambdas", "model_omission.csv")) {
+                if (files.containsKey(key)) artifacts.add(fileArtifact(key, files));
+            }
+        } else {
+            for (Member member : members) {
+                String prefix = "kernels/" + member.id() + "/";
+                String lambdas = prefix + "model.lambdas";
+                if (files.containsKey(lambdas)) artifacts.add(fileArtifact(lambdas, files));
+                String omission = prefix + "model_omission.csv";
+                if (files.containsKey(omission)) artifacts.add(fileArtifact(omission, files));
+            }
+            if (files.containsKey(RESULTS)) artifacts.add(fileArtifact(RESULTS, files));
+        }
+        artifacts.add(JobStore.artifact(directory.resolve(MANIFEST)));
+        return artifacts;
+    }
+
+    private Map<String,Object> fileArtifact(String key, Map<String,Object> files) throws IOException {
+        Object entry = files.get(key);
+        Path file = directory.resolve(key);
+        if (entry instanceof String) {
+            return JobStore.map("path", file.toString(), "bytes", Files.size(file), "sha256", entry);
+        }
+        Map<String,Object> identity = copy(Json.object(entry));
+        identity.put("path", file.toString());
+        return identity;
     }
 
     private static Map<String,Object> diagnostics(Path raw, Path directory, String species, List<String> names, List<Object> members,
@@ -359,21 +484,60 @@ public final class ModelArchive {
         return links;
     }
 
-    private static boolean speciesOwns(String species, Set<String> sourceSpecies, String filename) {
-        String owner = "";
-        for (String candidate : sourceSpecies) {
-            if (candidate.length() > owner.length() && (filename.startsWith(candidate + ".") || filename.startsWith(candidate + "_")))
-                owner = candidate;
+    private static String ownerOf(Set<String> sourceSpecies, String filename) {
+        for (int i = filename.length() - 1; i >= 1; i--) {
+            char c = filename.charAt(i);
+            if (c == '.' || c == '_') {
+                String prefix = filename.substring(0, i);
+                if (sourceSpecies.contains(prefix)) return prefix;
+            }
         }
-        return species.equals(owner);
+        return "";
+    }
+
+    private static boolean speciesOwns(String species, Set<String> sourceSpecies, String filename) {
+        return species.equals(ownerOf(sourceSpecies, filename));
     }
 
     private static Path copyFile(Path source, String relative, Path target, String destination, Map<String,Object> files) throws IOException {
+        return copyFile(source, relative, target, destination, files, null);
+    }
+
+    private static Path copyFile(Path source, String relative, Path target, String destination, Map<String,Object> files,
+                                 CancellationMonitor cancel) throws IOException {
+        if (cancel != null) cancel.check("Model archiving");
+        Path from = regular(source, relative);
         Path copy = FilesEx.resolveInside(target, destination);
         Files.createDirectories(copy.getParent());
-        Files.copy(regular(source, relative), copy);
-        files.put(destination, fileIdentity(copy));
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        long bytes = 0L;
+        int chunks = 0;
+        byte[] buffer = new byte[65536];
+        try (InputStream in = Files.newInputStream(from);
+             OutputStream out = Files.newOutputStream(copy, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                digest.update(buffer, 0, read);
+                bytes += read;
+                if (cancel != null && (++chunks & 15) == 0) cancel.check("Model archiving");
+            }
+        }
+        files.put(destination, JobStore.map("bytes", bytes, "sha256", hex(digest.digest())));
         return copy;
+    }
+
+    private static String hex(byte[] hash) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        char[] out = new char[hash.length * 2];
+        for (int i = 0; i < hash.length; i++) {
+            int b = hash[i] & 0xff;
+            out[i * 2] = digits[b >>> 4];
+            out[i * 2 + 1] = digits[b & 0x0f];
+        }
+        return new String(out);
     }
 
     private static Map<String,Object> fileIdentity(Path file) throws IOException {
@@ -385,10 +549,16 @@ public final class ModelArchive {
     }
 
     private static Path verifyFile(Path root, String name, Map<String,Object> files) throws IOException {
+        return verifyFile(root, name, files, true);
+    }
+
+    private static Path verifyFile(Path root, String name, Map<String,Object> files, boolean verifyDigest) throws IOException {
         if (!files.containsKey(name)) throw new IOException("Missing archive inventory entry: " + name);
         Map<String,Object> identity = Json.object(files.get(name));
         Path file = regular(root, name);
-        if (!Json.stringify(Files.size(file)).equals(Json.stringify(identity.get("bytes"))) || !FilesEx.sha256(file).equals(identity.get("sha256")))
+        if (!Json.stringify(Files.size(file)).equals(Json.stringify(identity.get("bytes"))))
+            throw new IOException("Archive file checksum or length mismatch: " + name);
+        if (verifyDigest && !FilesEx.sha256(file).equals(identity.get("sha256")))
             throw new IOException("Archive file checksum or length mismatch: " + name);
         return file;
     }
@@ -402,15 +572,21 @@ public final class ModelArchive {
     }
 
     private static List<String> inventory(Path root) throws IOException {
-        return inventory(root, Integer.MAX_VALUE);
+        return inventory(root, Integer.MAX_VALUE, null);
     }
 
     private static List<String> inventory(Path root, int depth) throws IOException {
+        return inventory(root, depth, null);
+    }
+
+    private static List<String> inventory(Path root, int depth, CancellationMonitor cancel) throws IOException {
         if (!Files.isDirectory(root, NO_LINKS)) throw new IOException("Missing or symlinked directory: " + root);
         List<String> names = new ArrayList<String>();
+        int seen = 0;
         try (Stream<Path> paths = Files.walk(root, depth)) {
             Iterator<Path> files = paths.iterator();
             while (files.hasNext()) {
+                if (cancel != null && (++seen & 255) == 0) cancel.check("Model archiving");
                 Path file = files.next();
                 if (Files.isDirectory(file, NO_LINKS)) continue;
                 if (!Files.isRegularFile(file, NO_LINKS)) throw new IOException("Non-regular archive artifact: " + file);

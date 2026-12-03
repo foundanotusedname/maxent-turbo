@@ -225,7 +225,7 @@ test_that("the R SDK trains, inspects, imports, projects, resumes, and manages r
   cancelled_info <- maxent_cancel(job)
   expect_identical(cancelled_info$status, "completed")
 
-  # 9. Shared inputs-prepare + legacy single-model projection (ASC)
+  # 9. Shared inputs-prepare + legacy single-model projection (ASC) + ASC matrix scenario override with input_verification = "none"
   asc_dir <- file.path(root, "asc-layers")
   dir.create(asc_dir)
   asc_paths <- stats::setNames(file.path(asc_dir, paste0(names(values), ".asc")), names(values))
@@ -236,6 +236,34 @@ test_that("the R SDK trains, inspects, imports, projects, resumes, and manages r
     rows <- apply(mat, 1L, function(row) paste(format(row, trim = TRUE, digits = 8), collapse = " "))
     writeLines(c(header, rows), asc_paths[[layer_name]])
   }
+
+  # Matrix projection using scanned ASC directory + binary-only scenario product_ids + input_verification = "none"
+  train_skip <- maxent_train(
+    samples, background, file.path(root, "training-skip-audit"),
+    options = train_opts, skip_input_audit = TRUE, client = client
+  )
+  expect_identical(train_skip$status, "completed")
+  asc_current <- maxent_scenario("current", asc_dir)
+  asc_future_bin <- maxent_scenario("future", asc_dir, product_ids = "binary_p10")
+  override_req <- maxent_matrix_request(
+    file.path(root, "override-proj"),
+    list(asc_current, asc_future_bin),
+    as_maxent_models(train_skip),
+    list(
+      maxent_product("suitability", "continuous", statistic = "mean"),
+      maxent_product("binary_p10", kind = "binary", statistic = "mean", threshold = "p10")
+    ),
+    memory_budget_mib = 256L,
+    input_verification = "none"
+  )
+  override_res <- maxent_project(override_req, client = client)
+  expect_identical(override_res$status, "completed")
+  expect_identical(override_res$inputVerification, "none")
+  expect_length(override_res$artifacts, 3L)
+  fut_arts <- maxent_artifact_table(override_res, scenario_id = "future")
+  expect_identical(fut_arts$product_id, "binary_p10")
+  expect_identical(fut_arts$sample_type, "UINT8")
+
   prepared <- maxent_inputs_prepare(file.path(root, "prepared-inputs"), asc_paths, client = client)
   expect_true(file.exists(file.path(prepared$directory, "inputs.json")))
 

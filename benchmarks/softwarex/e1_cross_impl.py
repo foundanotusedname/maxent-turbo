@@ -51,7 +51,7 @@ from verify_reference_equivalence import IndependentLambdasModel
 # --- Independent Python rasterio+NumPy projector (invoked as a monitored subprocess) ---
 
 PYTHON_PROJECTOR_CODE = r'''
-import json, sys, time
+import concurrent.futures, json, sys, threading, time
 from pathlib import Path
 import numpy as np
 import rasterio
@@ -69,52 +69,94 @@ out_bin = Path(cfg["out_binary"]) if cfg.get("out_binary") else None
 threshold = cfg.get("threshold")
 scale = cfg.get("output_scale", "cloglog")
 block_rows = int(cfg.get("block_rows", 256))
-all_vars = list(layers.keys())
+workers = max(1, int(cfg.get("workers", 1)))
 
 t0 = time.perf_counter()
 with rasterio.Env(GDAL_CACHEMAX=64 * 1024 * 1024):
-    srcs = {k: rasterio.open(v) for k, v in layers.items()}
-    try:
-        ref = next(iter(srcs.values()))
+    with rasterio.open(next(iter(layers.values()))) as ref:
         h, w = ref.height, ref.width
         profile = ref.profile.copy()
-        profile.update(driver="GTiff", dtype="float32", nodata=-9999.0,
-                       compress="deflate", predictor=3, tiled=False, count=1)
-        dst_mean = rasterio.open(out_mean, "w", **profile)
-        dst_bin = None
+    profile.update(driver="GTiff", dtype="float32", nodata=-9999.0,
+                   compress="deflate", predictor=3, tiled=False, count=1,
+                   num_threads=str(workers) if workers > 1 else "1")
+    windows = [Window(0, r0, w, min(block_rows, h - r0)) for r0 in range(0, h, block_rows)]
+
+    def eval_window(srcs, win):
+        rh, rw = int(win.height), int(win.width)
+        arrays = {}
+        valid = np.ones((rh, rw), dtype=bool)
+        for k, src in srcs.items():
+            m = src.read(1, window=win, masked=True)
+            arr = np.asarray(m.data, dtype=np.float32)
+            arrays[k] = arr
+            valid &= (~np.ma.getmaskarray(m)) & np.isfinite(arr)
+        acc = np.zeros((rh, rw), dtype=np.float64)
+        for model in models:
+            pred, _ = model.evaluate_block(arrays, valid, output_scale=scale, do_clamp=True)
+            acc += pred.astype(np.float64)
+        mean_arr = np.where(valid, (acc / len(models)).astype(np.float32), np.float32(-9999.0))
+        bin_arr = None
         if out_bin is not None:
-            bprof = profile.copy()
-            bprof.update(dtype="uint8", nodata=255, predictor=1)
-            dst_bin = rasterio.open(out_bin, "w", **bprof)
-        try:
-            for r0 in range(0, h, block_rows):
-                rh = min(block_rows, h - r0)
-                win = Window(0, r0, w, rh)
-                arrays = {}
-                valid = np.ones((rh, w), dtype=bool)
-                for k, src in srcs.items():
-                    m = src.read(1, window=win, masked=True)
-                    arr = np.asarray(m.data, dtype=np.float32)
-                    arrays[k] = arr
-                    valid &= (~np.ma.getmaskarray(m)) & np.isfinite(arr)
-                acc = np.zeros((rh, w), dtype=np.float64)
-                for model in models:
-                    pred, _ = model.evaluate_block(arrays, valid, output_scale=scale, do_clamp=True)
-                    acc += pred.astype(np.float64)
-                mean_arr = np.where(valid, (acc / len(models)).astype(np.float32), np.float32(-9999.0))
-                dst_mean.write(mean_arr, 1, window=win)
-                if dst_bin is not None:
-                    bin_arr = np.where(valid, (mean_arr.astype(np.float64) >= threshold).astype(np.uint8), np.uint8(255))
-                    dst_bin.write(bin_arr, 1, window=win)
-        finally:
-            dst_mean.close()
-            if dst_bin is not None:
-                dst_bin.close()
+            bin_arr = np.where(valid, (mean_arr.astype(np.float64) >= threshold).astype(np.uint8), np.uint8(255))
+        return mean_arr, bin_arr
+
+    dst_mean = rasterio.open(out_mean, "w", **profile)
+    dst_bin = None
+    if out_bin is not None:
+        bprof = profile.copy()
+        bprof.update(dtype="uint8", nodata=255, predictor=1)
+        dst_bin = rasterio.open(out_bin, "w", **bprof)
+    try:
+        if workers == 1:
+            srcs = {k: rasterio.open(v) for k, v in layers.items()}
+            try:
+                for win in windows:
+                    mean_arr, bin_arr = eval_window(srcs, win)
+                    dst_mean.write(mean_arr, 1, window=win)
+                    if dst_bin is not None:
+                        dst_bin.write(bin_arr, 1, window=win)
+            finally:
+                for s in srcs.values():
+                    s.close()
+        else:
+            tls = threading.local()
+            opened = []
+            lock = threading.Lock()
+
+            def worker_task(win):
+                srcs = getattr(tls, "srcs", None)
+                if srcs is None:
+                    srcs = {k: rasterio.open(v) for k, v in layers.items()}
+                    tls.srcs = srcs
+                    with lock:
+                        opened.append(srcs)
+                return eval_window(srcs, win)
+
+            try:
+                max_inflight = workers * 2
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                    pending = {}
+                    next_submit = 0
+                    next_write = 0
+                    while next_write < len(windows):
+                        while next_submit < len(windows) and len(pending) < max_inflight:
+                            pending[next_submit] = pool.submit(worker_task, windows[next_submit])
+                            next_submit += 1
+                        mean_arr, bin_arr = pending.pop(next_write).result()
+                        dst_mean.write(mean_arr, 1, window=windows[next_write])
+                        if dst_bin is not None:
+                            dst_bin.write(bin_arr, 1, window=windows[next_write])
+                        next_write += 1
+            finally:
+                for srcs in opened:
+                    for s in srcs.values():
+                        s.close()
     finally:
-        for s in srcs.values():
-            s.close()
+        dst_mean.close()
+        if dst_bin is not None:
+            dst_bin.close()
 elapsed = time.perf_counter() - t0
-print(json.dumps({"wall_seconds": elapsed}))
+print(json.dumps({"wall_seconds": elapsed, "workers": workers}))
 '''
 
 
@@ -239,7 +281,7 @@ t0 <- proc.time()[["elapsed"]]
 env_stack <- rast(unname(layers))
 names(env_stack) <- names(layers)
 terra::predict(
-  env_stack, models, fun = pred_fun,
+  env_stack, models, fun = pred_fun, na.rm = TRUE,
   filename = out_mean, overwrite = TRUE,
   wopt = list(datatype = "FLT4S", NAflag = -9999, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3"))
 )
@@ -446,7 +488,7 @@ def run_e1a_projection(
                 "accuracy_vs_official_344": diff_vs_orig,
             }
 
-        # 3. Independent Vectorized Python (rasterio + NumPy)
+        # 3. Independent Vectorized Python (rasterio + NumPy, single-threaded & multi-threaded)
         py_walls, py_peaks = [], []
         py_mean_tif = work / f"py_{sp_id}_mean.tif"
         for rep in range(repeats):
@@ -459,20 +501,53 @@ def run_e1a_projection(
                 "out_mean": str(py_mean_tif),
                 "output_scale": "cloglog",
                 "block_rows": 256,
+                "workers": 1,
             })
             res = run_monitored([sys.executable, str(py_script), str(ROOT), str(py_cfg)])
             if res["returncode"] != 0:
                 raise RuntimeError(f"Python projector failed: {res['stderr']}")
             py_walls.append(res["wall_seconds"])
             py_peaks.append(res["resources"]["peak_rss_mib"])
-            print(f"  Python rasterio+NumPy rep={rep+1}/{repeats}: wall={res['wall_seconds']:.2f}s, peak={py_peaks[-1]:.1f} MiB", flush=True)
+            print(f"  Python rasterio+NumPy (1T) rep={rep+1}/{repeats}: wall={res['wall_seconds']:.2f}s, peak={py_peaks[-1]:.1f} MiB", flush=True)
         py_diff = compare_geotiffs(orig_mean_tif, py_mean_tif)
         py_result = {
+            "workers": 1,
             "wall_seconds": summarize(py_walls),
             "peak_rss_mib": summarize(py_peaks),
             "throughput_mpixels_per_sec": round((total_pixels * n_members) / (summarize(py_walls)["median"] * 1e6), 3),
             "accuracy_vs_official_344": py_diff,
         }
+
+        py_mt_result = None
+        if parallelism > 1:
+            py_mt_walls, py_mt_peaks = [], []
+            py_mt_tif = work / f"py_{sp_id}_mt{parallelism}_mean.tif"
+            for rep in range(repeats):
+                if py_mt_tif.exists():
+                    py_mt_tif.unlink()
+                py_mt_cfg = work / f"py_cfg_{sp_id}_mt{parallelism}.json"
+                write_json(py_mt_cfg, {
+                    "layers": layers,
+                    "lambdas": lambdas_paths,
+                    "out_mean": str(py_mt_tif),
+                    "output_scale": "cloglog",
+                    "block_rows": 256,
+                    "workers": parallelism,
+                })
+                res = run_monitored([sys.executable, str(py_script), str(ROOT), str(py_mt_cfg)])
+                if res["returncode"] != 0:
+                    raise RuntimeError(f"Python MT projector failed: {res['stderr']}")
+                py_mt_walls.append(res["wall_seconds"])
+                py_mt_peaks.append(res["resources"]["peak_rss_mib"])
+                print(f"  Python rasterio+NumPy ({parallelism}T) rep={rep+1}/{repeats}: wall={res['wall_seconds']:.2f}s, peak={py_mt_peaks[-1]:.1f} MiB", flush=True)
+            py_mt_diff = compare_geotiffs(orig_mean_tif, py_mt_tif)
+            py_mt_result = {
+                "workers": parallelism,
+                "wall_seconds": summarize(py_mt_walls),
+                "peak_rss_mib": summarize(py_mt_peaks),
+                "throughput_mpixels_per_sec": round((total_pixels * n_members) / (summarize(py_mt_walls)["median"] * 1e6), 3),
+                "accuracy_vs_official_344": py_mt_diff,
+            }
 
         # 4. Independent R terra::predict()
         r_result = {"status": "skipped"}
@@ -503,7 +578,7 @@ def run_e1a_projection(
                 "accuracy_vs_official_344": r_diff,
             }
 
-        species_results.append({
+        sp_entry = {
             "species": sp_id,
             "members": n_members,
             "non_zero_features_per_member": nz_counts,
@@ -511,7 +586,10 @@ def run_e1a_projection(
             "maxent_turbo": turbo_results,
             "python_rasterio_numpy": py_result,
             "r_terra_predict": r_result,
-        })
+        }
+        if py_mt_result is not None:
+            sp_entry["python_rasterio_numpy_mt"] = py_mt_result
+        species_results.append(sp_entry)
 
     return {
         "scenario": scenario_id,
@@ -598,14 +676,15 @@ def _fit_independent_ipp_maxent(F_pres: np.ndarray, F_bg: np.ndarray, beta_mult:
 
 
 def _fit_iwlr_maxent(F_pres: np.ndarray, F_bg: np.ndarray) -> np.ndarray:
-    """Infinitely-weighted L1-logistic regression approximation to MaxEnt (Fithian & Hastie 2013)."""
+    """Infinitely-weighted logistic regression approximation to MaxEnt (Fithian & Hastie 2013)."""
     from sklearn.linear_model import LogisticRegression
 
     n_p, n_b = F_pres.shape[0], F_bg.shape[0]
     X = np.vstack([F_pres, F_bg])
     y = np.concatenate([np.ones(n_p), np.zeros(n_b)])
-    weights = np.concatenate([np.ones(n_p), np.full(n_b, 100.0)])
-    clf = LogisticRegression(penalty="l1", solver="saga", C=2.0, max_iter=500, random_state=0)
+    # Use high background weight (W=1000) with exact L-BFGS convergence on standardized [0,1] LQ features
+    weights = np.concatenate([np.ones(n_p), np.full(n_b, 1000.0)])
+    clf = LogisticRegression(solver="lbfgs", C=10.0, max_iter=2000, tol=1e-7)
     clf.fit(X, y, sample_weight=weights)
     eta_bg = clf.decision_function(F_bg)
     eta_bg -= np.max(eta_bg)
@@ -752,6 +831,74 @@ def run_e1b_cross_model(
     return {"background_csv": str(bg_csv), "comparisons": rows}
 
 
+def run_e1a_py_mt_merge(
+    manifest: dict,
+    species_ids: list[str],
+    scenario_id: str,
+    scratch: Path,
+    output_path: Path,
+    repeats: int,
+    parallelism: int,
+) -> dict:
+    import rasterio
+
+    report = json.loads(output_path.read_text(encoding="utf-8"))
+    scenario = next(s for s in manifest["scenarios"] if s["id"] == scenario_id)
+    layers = {k: (v["path"] if isinstance(v, dict) else v) for k, v in scenario["layers"].items()}
+    model_lookup = {m["id"]: m for m in manifest["models"]}
+
+    work = scratch / "e1a_projection"
+    work.mkdir(parents=True, exist_ok=True)
+    py_script = work / "py_projector.py"
+    py_script.write_text(PYTHON_PROJECTOR_CODE, encoding="utf-8")
+
+    with rasterio.open(next(iter(layers.values()))) as ds:
+        total_pixels = ds.width * ds.height
+
+    sp_entries = {sp["species"]: sp for sp in report["e1a_projection"]["species_results"]}
+    for sp_id in species_ids:
+        m = model_lookup[sp_id]
+        lambdas_paths = [
+            mem["weights"]["path"] if isinstance(mem["weights"], dict) else mem["weights"]
+            for mem in m["members"]
+        ]
+        n_members = len(lambdas_paths)
+        orig_mean_tif = work / f"orig_{sp_id}" / f"{sp_id}_orig_mean.tif"
+        if not orig_mean_tif.is_file():
+            raise FileNotFoundError(f"Missing official reference GeoTIFF: {orig_mean_tif}")
+
+        walls, peaks = [], []
+        py_mt_tif = work / f"py_{sp_id}_mt{parallelism}_mean.tif"
+        for rep in range(repeats):
+            if py_mt_tif.exists():
+                py_mt_tif.unlink()
+            py_cfg = work / f"py_cfg_{sp_id}_mt{parallelism}.json"
+            write_json(py_cfg, {
+                "layers": layers,
+                "lambdas": lambdas_paths,
+                "out_mean": str(py_mt_tif),
+                "output_scale": "cloglog",
+                "block_rows": 256,
+                "workers": parallelism,
+            })
+            res = run_monitored([sys.executable, str(py_script), str(ROOT), str(py_cfg)])
+            if res["returncode"] != 0:
+                raise RuntimeError(f"Python MT projector failed: {res['stderr']}")
+            walls.append(res["wall_seconds"])
+            peaks.append(res["resources"]["peak_rss_mib"])
+            print(f"[E1-A MT] {sp_id} Python ({parallelism}T) rep={rep+1}/{repeats}: wall={walls[-1]:.2f}s, peak={peaks[-1]:.1f} MiB", flush=True)
+
+        diff = compare_geotiffs(orig_mean_tif, py_mt_tif)
+        sp_entries[sp_id]["python_rasterio_numpy_mt"] = {
+            "workers": parallelism,
+            "wall_seconds": summarize(walls),
+            "peak_rss_mib": summarize(peaks),
+            "throughput_mpixels_per_sec": round((total_pixels * n_members) / (summarize(walls)["median"] * 1e6), 3),
+            "accuracy_vs_official_344": diff,
+        }
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=ROOT / "analysis/matrix/s0/manifest.json")
@@ -772,12 +919,20 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--parallelism", type=int, default=8)
     parser.add_argument("--skip-r", action="store_true")
-    parser.add_argument("--only", choices=("all", "e1a", "e1b"), default="all")
+    parser.add_argument("--only", choices=("all", "e1a", "e1b", "e1a_py_mt"), default="all")
     args = parser.parse_args()
 
     java = find_java(args.java)
     rscript = find_rscript(args.rscript)
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+
+    if args.only == "e1a_py_mt":
+        report = run_e1a_py_mt_merge(
+            manifest, args.species, args.scenario, args.scratch, args.output, args.repeats, args.parallelism,
+        )
+        write_json(args.output, report)
+        print(f"Updated E1-A report with multi-threaded Python baseline at {args.output}")
+        return
 
     report = {
         "experiment": "E1_cross_implementation_and_cross_model",

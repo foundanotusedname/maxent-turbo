@@ -28,7 +28,7 @@
 | 命令 | 参数 | 用途 |
 | --- | --- | --- |
 | `help` | 无 | 列出命令和退出码。 |
-| `train-archive` | 训练请求 JSON | 用样点 CSV 和既有 MaxEnt 支持的环境栅格目录或背景 SWD CSV 训练，生成带阈值和诊断报告的模型包。 |
+| `train-archive` | 训练请求 JSON | 用样点 CSV 和既有 MaxEnt 支持的环境栅格目录或背景 SWD CSV 训练，生成带阈值和诊断报告的模型包。默认 `outputgrids: false`（不生成 `.mxe` 预测图，所有空间栅格统一由 `matrix-project` 输出压缩 GeoTIFF）；可设 `skipInputAudit: true` 跳过源栅格全量 SHA-256 核验。 |
 | `model-import` | 导入请求 JSON | 输入 `sourceDirectory`、`speciesId`、`outputDirectory`，打包已有训练目录。若设置 `includeDiagnostics: false`，只导入投影所需的权重、遗漏率表和阈值来源。单份模型也可通过 `lambdas` 与 `outputDirectory` 导入。 |
 | `model-inspect` | 模型包目录 | 查看成员 ID、依赖变量、已归档阈值和诊断文件。 |
 | `model-verify` | 模型包目录 | 校验归档清单和文件。 |
@@ -55,12 +55,12 @@
 | `schemaVersion` | 固定为 `1`。 |
 | `outputDirectory` | 新作业目录或同一份可恢复作业的输出目录。 |
 | `outputLayout`、`productDirectory` | 默认 `scenario-first`。选择 `species-first` 时矩阵产品写入 `<productDirectory>/<species>/projections/<scenario>/`。省略 `productDirectory` 时使用作业目录。指定单独的绝对产品根时，作业日志、检查点与摘要仍存放在 `outputDirectory`。 |
-| `scenarios` | 至少一个情景，每项通过 `id` 命名，`layers` 把变量名映射到 GeoTIFF 或 MXE 文件。可只选当前、只选未来或同时选择多组情景。 |
+| `scenarios` | 至少一个情景，每项通过 `id` 命名，`layers` 把变量名映射到 GeoTIFF（`.tif`/`.tiff`）、ASC（`.asc`）、GRD（`.grd`）、BIL（`.bil`）或 MXE（`.mxe`）文件。可选 `productIds` 数组按情景覆写要输出的顶层产品子集（如未来情景仅输出二值图，不分配也不写入连续浮点图）；省略时继承顶层全部产品。 |
 | `models` | 至少一个模型，每项提供 `id`、`package`。省略 `members` 时使用归档内全部成员，也可给出 `["rep-0","rep-1"]` 之类的成员列表。 |
 | `products` | 至少一个产品，每项提供 `id` 与 `kind`。产品类型可为 `continuous`、`binary`、`clamping`，聚合方式可为 `mean`、`std`、`member`。二值产品增加 `threshold`。 |
 | `outputScale` | `cloglog`、`logistic`、`raw` 或 `cumulative`，默认 `cloglog`。 |
 | `memoryBudgetMiB`、`parallelism` | 内存规划预算和计算并行度，默认 768 MiB 和 1。 |
-| `inputVerification` | 默认 `blocks`，记录并核对各源压缩块摘要。选择 `sha256` 追加整文件核验。 |
+| `inputVerification` | 默认 `blocks`（记录并核对各源压缩块摘要）；选择 `sha256` 追加整文件核验；选择 `none` 跳过源栅格内容哈希审计，仅核验元数据与时间戳。 |
 | `sourceSealDirectory` | 可选的源摘要复用目录，对应已有作业结果的同名字段。 |
 | `productProfile` | 默认 `native-float32`。既有 UInt16 科研管线可使用 `legacy-uint16`。 |
 
@@ -151,8 +151,8 @@ library(maxentturbo)
 maxent_help()
 ```
 
-如需显式选择 JAR 或 Java，使用 `maxent_configure(jar_path = ..., java_home = ...)` 或设置 `MAXENT_MATRIX_JAR` / `MAXENT_JAVA_HOME`。`maxent_train()` 支持 CSV 路径及内存中的 `data.frame` / `sf` 点对象，配合 `maxent_options()` 配置固定随机种子（`randomseedvalue`）与训练参数；安装可选依赖 `terra` 后，可用 `SpatRaster` 准备情景图层，并用 `maxent_rast()`、`maxent_rasters(..., stack = TRUE)` 打开投影结果，用 `maxent_artifact_table()` 和 `maxent_binary_products()` 汇总产物与阈值统计。异步作业支持 `maxent_submit()`、`maxent_wait()`、`maxent_result()`、`maxent_cancel()`、`maxent_resume()`、`maxent_artifacts()` 与 `maxent_cleanup()`，并覆盖 `maxent_inputs_prepare()`、`maxent_project_single()` 和 `maxent_batch()`。完整示例见 [R 接口指南](../r/README.md)。
+如需显式选择 JAR 或 Java，使用 `maxent_configure(jar_path = ..., java_home = ...)` 或设置 `MAXENT_MATRIX_JAR` / `MAXENT_JAVA_HOME`。`maxent_train()` 支持 CSV 路径及内存中的 `data.frame` / `sf` 点对象，支持 `skip_input_audit = TRUE` 跳过源栅格全量 SHA-256 核验，并配合 `maxent_options()` 配置固定随机种子（`randomseedvalue`）与训练参数；`maxent_scenario()` 支持自动扫描 GeoTIFF / ASC / GRD / BIL / MXE 目录与 `SpatRaster`，并可通过 `product_ids` 按情景指定输出产物子集；`maxent_matrix_request()` 支持 `input_verification = "none"` 跳过源栅格审计。安装可选依赖 `terra` 后，可用 `maxent_rast()`、`maxent_rasters(..., stack = TRUE)` 打开投影结果，用 `maxent_artifact_table()` 和 `maxent_binary_products()` 汇总产物与阈值统计。异步作业支持 `maxent_submit()`、`maxent_wait()`、`maxent_result()`、`maxent_cancel()`、`maxent_resume()`、`maxent_artifacts()` 与 `maxent_cleanup()`，并覆盖 `maxent_inputs_prepare()`、`maxent_project_single()` 和 `maxent_batch()`。完整示例见 [R 接口指南](../r/README.md)。
 
 ## 从源码构建发布包
 
-在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.9 或更高版本及 JDK 8 或更高版本。已有 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-turbo-cli-v2.0.5/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。
+在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.9 或更高版本及 JDK 8 或更高版本。已有 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-turbo-cli-v2.1.0/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。

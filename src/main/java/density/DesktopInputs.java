@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static density.DesktopText.text;
@@ -20,21 +21,28 @@ public final class DesktopInputs {
     private DesktopInputs() {}
 
     public static List<String> species(Path source) throws IOException {
+        return new ArrayList<String>(speciesCounts(source).keySet());
+    }
+
+    public static Map<String,Integer> speciesCounts(Path source) throws IOException {
         requireCsv(source);
         Csv csv = new Csv(source.toString());
         try {
             if (csv.headers().length < SampleSet.necessaryFields)
                 throw new IOException(text("The sample CSV must contain species, longitude, and latitude columns.",
                         "样点 CSV 必须包含物种、经度和纬度列。"));
-            Set<String> result = new TreeSet<String>();
+            Map<String,Integer> result = new TreeMap<String,Integer>();
             String[] record;
             while ((record = csv.getRecord()) != null) {
                 String name = SampleSet.sanitizeSpeciesName(record[SampleSet.speciesIndex]);
-                if (!name.isEmpty()) result.add(name);
+                if (!name.isEmpty()) {
+                    Integer prev = result.get(name);
+                    result.put(name, prev == null ? 1 : prev + 1);
+                }
             }
             if (result.isEmpty())
                 throw new IOException(text("The sample CSV contains no valid species names.", "样点 CSV 中没有有效的物种名称。"));
-            return new ArrayList<String>(result);
+            return result;
         } finally {
             csv.close();
         }
@@ -75,7 +83,7 @@ public final class DesktopInputs {
     }
 
     public static Map<String, Path> projectionRasters(Path directory) throws IOException {
-        return rasters(directory, new String[] {".tif", ".tiff", ".mxe"});
+        return rasters(directory, new String[] {".tif", ".tiff", ".mxe", ".asc", ".grd", ".bil"});
     }
 
     private static Map<String, Path> rasters(Path directory, String[] types) throws IOException {

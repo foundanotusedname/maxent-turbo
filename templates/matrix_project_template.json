@@ -18,7 +18,11 @@
       "layers": {
         "bio01": "D:/maxent-work/data/climate/ssp245-2050/bio01.tif",
         "bio12": "D:/maxent-work/data/climate/ssp245-2050/bio12.tif"
-      }
+      },
+      "productIds": [
+        "binary_p10",
+        "binary_maxss"
+      ]
     }
   ],
   "models": [

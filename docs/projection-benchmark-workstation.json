@@ -1,0 +1,604 @@
+{
+  "measured_on": "2026-11-26",
+  "scope": "Selected workstation benchmark results and an earlier bird case study. Timings indicate their respective stages.",
+  "environment": {
+    "platform": "Windows-11-10.0.26100-SP0",
+    "processor": "AMD64 Family 25 Model 68 Stepping 0, AuthenticAMD",
+    "logical_cpus": 16,
+    "total_ram_gib": 31.3,
+    "java": "java version \"1.8.0_481\""
+  },
+  "turbo_version": "2.0.5",
+  "turbo_jar_sha256": "f890351ff2d13ae13a0f06102a4e8999b26304aac37e27da0c5b27a3e1c83fc5",
+  "earlier_turbo_jar_sha256_for_e1a_and_e9": "7a73ad50f7259897c4f6385eb3f14de095974d3b28f0abe8bcfaecb26b104117",
+  "earlier_jar_differing_entries": [
+    "META-INF/licenses/LICENSE.md",
+    "META-INF/licenses/license-3rd-party.txt",
+    "META-INF/licenses/license-summary.txt"
+  ],
+  "projection_reference_e1a": {
+    "benchmark_script": "../benchmarks/softwarex/e1_cross_impl.py",
+    "maxent_3_4_4_jar_sha256": "4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e",
+    "grid_pixels": [
+      8400,
+      8400
+    ],
+    "environmental_layers": 12,
+    "model_members": 3,
+    "product": "Float32 replicate mean GeoTIFF",
+    "parallelism": 8,
+    "wall_seconds": {
+      "n": 3,
+      "values": [
+        28.475,
+        29.1198,
+        29.5941
+      ],
+      "median": 29.1198
+    },
+    "accuracy_vs_official_344": {
+      "valid_cells": 34829706,
+      "mask_diffs": 0,
+      "bit_diffs": 0,
+      "max_abs_diff": 0.0,
+      "max_ulp_diff": 0
+    },
+    "turbo_runs": {
+      "maxent_turbo_p8": {
+        "wall_seconds": {
+          "n": 3,
+          "median": 29.1198,
+          "min": 28.475,
+          "max": 29.5941
+        },
+        "peak_rss_mib": 603.62,
+        "throughput_mpixels_per_sec": 7.269,
+        "bit_diffs_vs_official_344": 0,
+        "max_abs_diff": 0.0,
+        "max_ulp_diff": 0
+      },
+      "maxent_turbo_p1": {
+        "wall_seconds": {
+          "n": 3,
+          "median": 77.4843,
+          "min": 73.4136,
+          "max": 82.2374
+        },
+        "peak_rss_mib": 504.91,
+        "throughput_mpixels_per_sec": 2.732,
+        "bit_diffs_vs_official_344": 0,
+        "max_abs_diff": 0.0,
+        "max_ulp_diff": 0
+      }
+    }
+  },
+  "shared_scenario_e3": {
+    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
+    "grid_pixels": [
+      8400,
+      8400
+    ],
+    "environmental_layers": 12,
+    "scenarios": 1,
+    "parallelism": 8,
+    "memory_budget_mib": 768,
+    "members_per_species": 3,
+    "products": [
+      "Float32 replicate mean GeoTIFF",
+      "UInt8 P10 GeoTIFF"
+    ],
+    "timed_scope": "Staged model archives and prepared input seals. Grouped trials time CLI startup, projection and output writing.",
+    "source_counters_scope": "Engine counters from the first trial at each batch size.",
+    "grouped_species_counts": [
+      1,
+      4,
+      16,
+      64
+    ],
+    "source_counters_at_each_grouped_size": {
+      "compressed_bytes_read": 431731827,
+      "decoded_native_blocks": 100800
+    },
+    "species_16": {
+      "grouped_compressed_bytes_read": 431731827,
+      "separate_compressed_bytes_read": 6907709232,
+      "shared_io_reduction_pct": 93.75
+    },
+    "species_64": {
+      "output_geotiffs": 128,
+      "wall_seconds": {
+        "n": 2,
+        "values": [
+          858.6805,
+          859.4746
+        ],
+        "median": 859.07755
+      },
+      "peak_rss_mib": {
+        "n": 2,
+        "values": [
+          691.11,
+          691.52
+        ],
+        "median": 691.315
+      }
+    },
+    "scaling_summary": [
+      {
+        "species_count": 1,
+        "grouped_wall_seconds": {
+          "n": 3,
+          "median": 32.6118,
+          "min": 30.9654,
+          "max": 32.7466
+        },
+        "grouped_peak_rss_mib": 601.74,
+        "separate_wall_seconds": {
+          "n": 3,
+          "median": 31.371,
+          "min": 30.0451,
+          "max": 31.4215
+        },
+        "separate_peak_rss_mib": 627.56
+      },
+      {
+        "species_count": 4,
+        "grouped_wall_seconds": {
+          "n": 3,
+          "median": 75.1491,
+          "min": 72.3204,
+          "max": 78.662
+        },
+        "grouped_peak_rss_mib": 684.43,
+        "separate_wall_seconds": {
+          "n": 3,
+          "median": 116.2985,
+          "min": 115.9482,
+          "max": 119.0461
+        },
+        "separate_peak_rss_mib": 631.4
+      },
+      {
+        "species_count": 16,
+        "grouped_wall_seconds": {
+          "n": 3,
+          "median": 221.2877,
+          "min": 219.3277,
+          "max": 247.2408
+        },
+        "grouped_peak_rss_mib": 683.6,
+        "separate_wall_seconds": {
+          "n": 1,
+          "median": 552.2199,
+          "min": 552.2199,
+          "max": 552.2199
+        },
+        "separate_peak_rss_mib": 657.86
+      },
+      {
+        "species_count": 64,
+        "grouped_wall_seconds": {
+          "n": 2,
+          "median": 859.0775,
+          "min": 858.6805,
+          "max": 859.4746
+        },
+        "grouped_peak_rss_mib": 691.32
+      }
+    ]
+  },
+  "global_memory_e6": {
+    "benchmark_script": "../benchmarks/softwarex/e6_e9_bench.py",
+    "grid_pixels": [
+      43200,
+      21600
+    ],
+    "total_cells": 933120000,
+    "fixture": "Synthetic 30-arc-second grid, two Deflate GeoTIFF layers, one model and two output GeoTIFFs (continuous and binary).",
+    "parallelism": 4,
+    "run_count_per_budget": 1,
+    "method": "Concurrent RSS sampled every 0.2 s. The first timed job builds input seals and later jobs reuse them.",
+    "budget_sweep": [
+      {
+        "memory_budget_mib": 512,
+        "wall_seconds": 135.868,
+        "peak_planned_mib": 313.59,
+        "peak_concurrent_rss_mib": 488.29,
+        "hashes_identical_to_first_budget": true
+      },
+      {
+        "memory_budget_mib": 768,
+        "wall_seconds": 135.3393,
+        "peak_planned_mib": 313.59,
+        "peak_concurrent_rss_mib": 674.92,
+        "hashes_identical_to_first_budget": true
+      },
+      {
+        "memory_budget_mib": 1536,
+        "wall_seconds": 158.2484,
+        "peak_planned_mib": 313.59,
+        "peak_concurrent_rss_mib": 1293.34,
+        "hashes_identical_to_first_budget": true
+      },
+      {
+        "memory_budget_mib": 3072,
+        "wall_seconds": 136.2254,
+        "peak_planned_mib": 313.59,
+        "peak_concurrent_rss_mib": 1440.97,
+        "hashes_identical_to_first_budget": true
+      }
+    ]
+  },
+  "forced_stop_recovery_e9": {
+    "benchmark_script": "../benchmarks/softwarex/e6_e9_bench.py",
+    "method": "Randomized taskkill /F /T followed by resume. Artifact SHA-256 compared with an uninterrupted run.",
+    "grid_pixels": [
+      512,
+      12288
+    ],
+    "models": 2,
+    "products_per_model": 2,
+    "total_blocks": 48,
+    "trials_total": 30,
+    "trials_exact_sha256_match": 30,
+    "trials_with_checkpoint_reuse": 15
+  },
+  "fixed_seed_training": {
+    "verification_script": "../scripts/verify_seed_parity.py",
+    "upstream_version": "3.4.4",
+    "byte_identical_files": [
+      ".lambdas",
+      "_samplePredictions.csv",
+      "_omission.csv"
+    ],
+    "cases": [
+      {
+        "name": "swd_single_seed0",
+        "files": 3,
+        "byte_identical_to_upstream": true
+      },
+      {
+        "name": "swd_holdout25_seed0",
+        "files": 3,
+        "byte_identical_to_upstream": true
+      },
+      {
+        "name": "raster_single_seed0",
+        "files": 3,
+        "byte_identical_to_upstream": true
+      },
+      {
+        "name": "raster_holdout25_seed0",
+        "files": 3,
+        "byte_identical_to_upstream": true
+      },
+      {
+        "name": "swd_cv3_seed0",
+        "files": 9,
+        "byte_identical_to_upstream": true
+      },
+      {
+        "name": "raster_cv3_seed0",
+        "files": 9,
+        "byte_identical_to_upstream": true
+      }
+    ]
+  },
+  "global_bird_case_study": {
+    "measured_on": "2026-11-25",
+    "engine_sha256": "40eeb92485b2c4b2a8d61dd0d0292331c796da0e889d0286063cfae98357257e",
+    "physical_cores": 8,
+    "species": 16,
+    "training_replicate_type": "three-fold cross-validation",
+    "training_and_preparation_seconds": 584.7339999999967,
+    "projection_scenario": "Last Interglacial",
+    "projection_grid_pixels": [
+      43200,
+      16800
+    ],
+    "resolution_arc_seconds": 30,
+    "projection_engine_seconds": 4674.504,
+    "engine_timing_scope": "Projection engine internal elapsed time including preparation within the job, writing and artifact verification. Upstream scenario preprocessing is timed separately.",
+    "geotiff_artifacts": 48,
+    "geotiff_sample_type": "Float32",
+    "products": [
+      "clamping",
+      "mean",
+      "std"
+    ]
+  },
+  "single_member_ablation_e2": {
+    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
+    "grid_pixels": [
+      8400,
+      8400
+    ],
+    "species": "Anisoptera_costata_Korth",
+    "member": "rep-0",
+    "all_asc_stages_sha256_identical": true,
+    "all_mxe_stages_sha256_identical": true,
+    "stages": [
+      {
+        "stage": "0a_official_344_mxe_to_asc",
+        "output_format": "asc",
+        "wall_seconds": {
+          "n": 2,
+          "median": 164.1418,
+          "min": 146.9055,
+          "max": 181.3781
+        },
+        "peak_rss_mib": 198.63
+      },
+      {
+        "stage": "0b_official_344_mxe_to_mxe",
+        "output_format": "mxe",
+        "wall_seconds": {
+          "n": 2,
+          "median": 140.8008,
+          "min": 127.8904,
+          "max": 153.7112
+        },
+        "peak_rss_mib": 188.62
+      },
+      {
+        "stage": "1a_round1_mxe_to_asc",
+        "output_format": "asc",
+        "wall_seconds": {
+          "n": 3,
+          "median": 123.0684,
+          "min": 122.9752,
+          "max": 133.6958
+        },
+        "peak_rss_mib": 195.46
+      },
+      {
+        "stage": "1b_round1_mxe_to_mxe",
+        "output_format": "mxe",
+        "wall_seconds": {
+          "n": 3,
+          "median": 57.8954,
+          "min": 57.3975,
+          "max": 58.1242
+        },
+        "peak_rss_mib": 73.49
+      },
+      {
+        "stage": "2a_backend_exact_asc",
+        "output_format": "asc",
+        "wall_seconds": {
+          "n": 3,
+          "median": 74.2154,
+          "min": 70.7181,
+          "max": 74.4045
+        },
+        "peak_rss_mib": 64.86
+      },
+      {
+        "stage": "2b_shared_mask_exact_asc",
+        "output_format": "asc",
+        "wall_seconds": {
+          "n": 3,
+          "median": 67.5741,
+          "min": 66.3599,
+          "max": 69.614
+        },
+        "peak_rss_mib": 80.51
+      },
+      {
+        "stage": "3_matrix_geotiff_p1_f32",
+        "output_format": "geotiff",
+        "wall_seconds": {
+          "n": 3,
+          "median": 52.8506,
+          "min": 51.0163,
+          "max": 54.5631
+        },
+        "peak_rss_mib": 474.51
+      },
+      {
+        "stage": "4_matrix_geotiff_p8_f32",
+        "output_format": "geotiff",
+        "wall_seconds": {
+          "n": 3,
+          "median": 29.8627,
+          "min": 29.8492,
+          "max": 30.3315
+        },
+        "peak_rss_mib": 532.24
+      },
+      {
+        "stage": "5_matrix_geotiff_p8_binary_u8",
+        "output_format": "geotiff",
+        "wall_seconds": {
+          "n": 3,
+          "median": 17.4496,
+          "min": 16.732,
+          "max": 18.9688
+        },
+        "peak_rss_mib": 444.58
+      }
+    ]
+  },
+  "feature_complexity_e5": {
+    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
+    "grid_pixels": [
+      8400,
+      8400
+    ],
+    "models": [
+      {
+        "label": "L_beta2.0",
+        "non_zero_features": 8,
+        "p1_wall_seconds": {
+          "n": 3,
+          "median": 52.8253,
+          "min": 50.8035,
+          "max": 56.6831
+        },
+        "p8_wall_seconds": {
+          "n": 3,
+          "median": 25.1461,
+          "min": 25.1124,
+          "max": 26.734
+        },
+        "p8_throughput_mpixels_per_sec": 2.806
+      },
+      {
+        "label": "LQ_beta1.0",
+        "non_zero_features": 17,
+        "p1_wall_seconds": {
+          "n": 3,
+          "median": 53.4549,
+          "min": 51.9256,
+          "max": 53.5931
+        },
+        "p8_wall_seconds": {
+          "n": 3,
+          "median": 25.8288,
+          "min": 25.692,
+          "max": 25.9283
+        },
+        "p8_throughput_mpixels_per_sec": 2.732
+      },
+      {
+        "label": "LQH_beta1.0",
+        "non_zero_features": 72,
+        "p1_wall_seconds": {
+          "n": 3,
+          "median": 69.1175,
+          "min": 67.56,
+          "max": 70.188
+        },
+        "p8_wall_seconds": {
+          "n": 3,
+          "median": 29.3372,
+          "min": 29.2275,
+          "max": 29.4061
+        },
+        "p8_throughput_mpixels_per_sec": 2.405
+      },
+      {
+        "label": "LQH_beta0.25",
+        "non_zero_features": 147,
+        "p1_wall_seconds": {
+          "n": 3,
+          "median": 89.1755,
+          "min": 87.3809,
+          "max": 93.0858
+        },
+        "p8_wall_seconds": {
+          "n": 3,
+          "median": 35.8336,
+          "min": 35.6363,
+          "max": 36.278
+        },
+        "p8_throughput_mpixels_per_sec": 1.969
+      },
+      {
+        "label": "LQHPT_beta0.1",
+        "non_zero_features": 214,
+        "p1_wall_seconds": {
+          "n": 3,
+          "median": 104.8521,
+          "min": 103.4607,
+          "max": 105.4703
+        },
+        "p8_wall_seconds": {
+          "n": 3,
+          "median": 37.5453,
+          "min": 37.1613,
+          "max": 38.5484
+        },
+        "p8_throughput_mpixels_per_sec": 1.879
+      }
+    ]
+  },
+  "cross_platform_ci_e8": {
+    "workflow": "../.github/workflows/ci.yml",
+    "environments": [
+      "windows-latest + Java 8",
+      "windows-latest + Java 21",
+      "ubuntu-latest + Java 8",
+      "ubuntu-latest + Java 21"
+    ],
+    "prediction_combined_sha256": "b888760e873086fbd000747903f3e576f78a92de1425641085c10e66099d68d0",
+    "identical_across_all_environments": true
+  },
+  "full_workflow_e2e": {
+    "four_species_head_to_head": {
+      "species": [
+        "Anisoptera_costata_Korth",
+        "Anisoptera_laevis_Ridl",
+        "Anisoptera_marginata_Korth",
+        "Anisoptera_thurifera_Blanco_Blume"
+      ],
+      "presence_records": 94,
+      "background_records": 10000,
+      "grid_pixels": [
+        8400,
+        8400
+      ],
+      "layers": 12,
+      "replicates": 3,
+      "replicate_type": "crossvalidate",
+      "threads_and_parallelism": 8,
+      "official_maxent_344": {
+        "geotiff_to_mxe_seconds": 81.702,
+        "training_seconds": 126.962,
+        "mxe_projection_12_folds_seconds": 1049.414,
+        "mxe_to_geotiff_seconds": 66.606,
+        "total_wall_seconds": 1324.684,
+        "peak_rss_mib": 1832.04
+      },
+      "maxent_turbo_v205": {
+        "train_archive_seconds": 180.144,
+        "train_peak_rss_mib": 722.93,
+        "project_mean_and_binary_seconds": 54.767,
+        "project_mean_and_binary_peak_rss_mib": 688.32,
+        "total_mean_and_binary_seconds": 234.911,
+        "speedup_mean_and_binary": 5.64,
+        "project_binary_only_seconds": 35.226,
+        "project_binary_only_peak_rss_mib": 662.7,
+        "total_binary_only_seconds": 215.37,
+        "speedup_binary_only": 6.15,
+        "binary_only_4_geotiffs_total_bytes": 1650544
+      },
+      "equivalence": {
+        "lambdas_sha256_matched": 12,
+        "lambdas_total": 12,
+        "mean_geotiffs_bit_diffs": 0,
+        "binary_geotiffs_value_diffs": 0,
+        "mask_diffs": 0
+      }
+    },
+    "ten_species_two_scenarios_turbo": {
+      "species": [
+        "Anisoptera_costata_Korth",
+        "Anisoptera_laevis_Ridl",
+        "Anisoptera_marginata_Korth",
+        "Anisoptera_thurifera_Blanco_Blume",
+        "Anthoshorea_agami_P_S_Ashton_P_S_Ashton_J_Heck",
+        "Anthoshorea_assamica_Dyer_P_S_Ashton_J_Heck",
+        "Anthoshorea_bracteolata_Dyer_P_S_Ashton_J_Heck",
+        "Anthoshorea_dealbata_Foxw_P_S_Ashton_J_Heck",
+        "Anthoshorea_farinosa_Wall_ex_Kurz_P_S_Ashton_J_Heck",
+        "Anthoshorea_lamellata_Foxw_P_S_Ashton_J_Heck"
+      ],
+      "presence_records": 168,
+      "scenarios": [
+        "current",
+        "ssp245_2050"
+      ],
+      "models_trained": 30,
+      "geotiffs_written": 40,
+      "train_archive_seconds": 432.883,
+      "train_peak_rss_mib": 758.0,
+      "matrix_project_seconds": 227.982,
+      "matrix_project_peak_rss_mib": 687.74,
+      "total_wall_seconds": 660.865,
+      "peak_rss_mib": 758.0
+    },
+    "java": "Eclipse Temurin OpenJDK 21.0.13.1+2",
+    "turbo_version": "2.0.5"
+  }
+}

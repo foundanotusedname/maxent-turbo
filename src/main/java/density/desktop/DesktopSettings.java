@@ -52,7 +52,6 @@ final class DesktopSettings {
     private final JCheckBox extrapolate = new JCheckBox(text("Allow extrapolation", "允许外推"), true);
     private final JCheckBox clamp = new JCheckBox(text("Enable clamping", "启用钳制"), true);
     private final JCheckBox fade = new JCheckBox(text("Fade by clamping", "按钳制差值衰减预测"));
-    private final JCheckBox clampRaster = new JCheckBox(text("Export clamping difference raster", "导出钳制差值栅格"));
     private final NumberField workerHeap = integer(text("Training JVM heap (MiB)", "训练 JVM 堆（MiB）"),
         String.valueOf(defaultWorkerHeapMiB()), 32, 65536);
     private final ProjectionResources projectionResources = new ProjectionResources();
@@ -183,8 +182,6 @@ final class DesktopSettings {
             text("Limits predictor values outside their training ranges to the nearest observed boundary.", "将超出训练范围的预测变量值限制在最近的训练边界。")));
         add(prediction, help(fade, text("Fade by clamping", "按钳制差值衰减预测"),
             text("Reduces predictions by the difference between predictions with and without clamping.", "按启用和关闭钳制所得预测值的差异衰减预测。")));
-        add(prediction, help(clampRaster, text("Clamping difference raster", "钳制差值栅格"),
-            text("Exports a separate GeoTIFF showing the effect of clamping on each pixel's predicted value.", "导出单独的 GeoTIFF，表示钳制对每个像元预测值的影响。")));
 
         JPanel resources = section(text("Compute resources", "计算资源"));
         option(resources, "threads", integer(text("Training threads", "训练线程数"),
@@ -199,11 +196,9 @@ final class DesktopSettings {
 
         JPanel diagnostics = section(text("Training diagnostics and plots", "训练诊断与图表"));
         add(diagnostics, help(new JLabel(text("Archived reports, response curves, and jackknife", "归档报告、响应曲线与刀切法")),
-            text("Jackknife", "刀切法"),
-            text("The archive includes HTML reports, response curves and their data, and jackknife results when available. Jackknife tests variable importance by training with each variable omitted and with each variable alone.",
-                "归档包含 HTML 报告、响应曲线及其数据，并在有结果时保存刀切法分析。刀切法逐一省略变量、再逐一仅用单个变量训练，以评估变量重要性。")));
-        feature(diagnostics, "pictures", text("Generate prediction images (PNG)", "生成训练预测图像（PNG）"), true,
-            text("Renders training prediction rasters as images for the diagnostic report.", "将训练预测栅格渲染成诊断报告使用的图片。"));
+            text("Training vs. GeoTIFF projection", "训练与空间出图解耦"),
+            text("Training saves model archives (.lambdas, model.json, threshold tables), HTML reports, response curves, and jackknife diagnostics without writing legacy .mxe prediction rasters. All spatial prediction maps are exported as Deflate GeoTIFFs by the Matrix Projection engine.",
+                "训练阶段仅导出模型归档（.lambdas、model.json 与阈值表）、HTML 报告、响应曲线与刀切法诊断，不再生成旧版 .mxe 预测图。所有空间栅格图均由矩阵投影引擎统一输出为 Deflate 压缩 GeoTIFF。")));
         feature(diagnostics, "writeBackgroundPredictions", text("Export background predictions (CSV)", "导出背景点预测值（CSV）"), false,
             text("Stores predictions at individual background points for troubleshooting or further analysis.",
                 "保存各背景点的预测值，用于排查问题或进一步分析。"));
@@ -254,7 +249,6 @@ final class DesktopSettings {
     }
 
     Object workerHeap() { return workerHeap.value(); }
-    boolean clampingProduct() { return clampRaster.isSelected(); }
 
     private JCheckBox feature(JPanel panel, String key, String title, boolean selected, String explanation) {
         JCheckBox check = new JCheckBox(title, selected);
@@ -328,16 +322,24 @@ final class DesktopSettings {
             String.valueOf(defaultParallelism()), 1, 128);
         private final NumberField budget = integer(text("Projection memory budget (MiB)", "投影内存预算（MiB）"),
             String.valueOf(defaultProjectionBudgetMiB()), 32, 65536);
+        private final JCheckBox skipInputAudit = new JCheckBox(
+            text("Skip source raster SHA-256 audit", "跳过环境栅格 SHA-256 完整性核验与审计"), false);
 
         void addControls(JPanel panel) {
             add(panel, parallelism.component(text("Controls concurrency in the matrix engine. Adjust for available CPU and memory.",
                 "控制矩阵引擎的并行处理。可根据可用 CPU 和内存调整。")));
             add(panel, budget.component(text("Memory budget for matrix job read buffers, processing blocks, and working heap.",
                 "矩阵作业用于读取缓冲区、计算块和工作堆的内存预算。")));
+            add(panel, help(skipInputAudit,
+                text("Skip source raster SHA-256 integrity audit", "跳过环境栅格 SHA-256 完整性核验与审计"),
+                text("Skips full-file and per-block SHA-256 hashing of environmental rasters during training and projection (retains fast file size, timestamp, and grid checks) to speed up startup on large datasets.",
+                    "启用后，在训练与投影开始前将跳过环境栅格源文件的全量 SHA-256 哈希核验与审计（仍保留文件大小、修改时间及空间网格对齐检查），可大幅缩短大栅格启动耗时。")));
         }
 
         Map<String,Object> values() {
-            return DesktopJobs.map("parallelism", parallelism.value(), "memoryBudgetMiB", budget.value());
+            boolean skipAudit = skipInputAudit.isSelected();
+            return DesktopJobs.map("parallelism", parallelism.value(), "memoryBudgetMiB", budget.value(),
+                "inputVerification", skipAudit ? "none" : "blocks", "skipInputAudit", skipAudit);
         }
     }
 

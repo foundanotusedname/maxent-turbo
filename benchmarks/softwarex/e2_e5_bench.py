@@ -445,7 +445,9 @@ def run_e4_strong_scaling(
                     req["sourceSealDirectory"] = seals_dir
                 res, payload = _run_matrix_job(java, matrix_jar, req, work / f"req_w{n_sp}_p{p}_r{r}.json", heap_mib=req["memoryBudgetMiB"])
                 if seals_dir is None:
-                    seals_dir = payload["sourceSealDirectory"]
+                    persisted = work / "shared_seals"
+                    shutil.copytree(payload["sourceSealDirectory"], persisted, dirs_exist_ok=True)
+                    seals_dir = str(persisted)
                 sc_t = payload["scenarios"][0]["timings"]
                 walls.append(res["wall_seconds"])
                 peaks.append(res["resources"]["peak_rss_mib"])
@@ -541,7 +543,7 @@ def run_e5_complexity(
                 adir = Path(payload["models"][0]["directory"])
             else:
                 adir = t_out / "models" / best_sp
-            lam_file = next((adir / "weights").glob("*.lambdas"))
+            lam_file = next(adir.rglob("*.lambdas"))
             nz = sum(1 for ln in lam_file.read_text(encoding="utf-8").splitlines()
                      if len(ln.split(",")) == 4 and float(ln.split(",")[1]) != 0.0)
             tot = sum(1 for ln in lam_file.read_text(encoding="utf-8").splitlines() if len(ln.split(",")) == 4)
@@ -568,7 +570,9 @@ def run_e5_complexity(
                     req["sourceSealDirectory"] = seals_dir
                 res, payload = _run_matrix_job(java, matrix_jar, req, work / f"req_{tm['label']}_p{p}_r{r}.json")
                 if seals_dir is None:
-                    seals_dir = payload["sourceSealDirectory"]
+                    persisted = work / "shared_seals"
+                    shutil.copytree(payload["sourceSealDirectory"], persisted, dirs_exist_ok=True)
+                    seals_dir = str(persisted)
                 sc_t = payload["scenarios"][0]["timings"]
                 walls.append(res["wall_seconds"])
                 comp_s.append(sc_t["computeAndWriteMillis"] / 1000.0)

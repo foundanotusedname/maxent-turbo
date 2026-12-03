@@ -155,9 +155,21 @@ public final class GeoTiffWindowSource implements RasterWindowSource {
         return plane(block).path;
     }
 
+    private volatile CancellationMonitor cancel = CancellationMonitor.none();
+
+    public void setCancellationMonitor(CancellationMonitor cancel) {
+        this.cancel = cancel != null ? cancel : CancellationMonitor.none();
+    }
+
     public void scanCompressedBlocks(BlockVerifier consumer) throws IOException {
+        scanCompressedBlocks(consumer, cancel);
+    }
+
+    public void scanCompressedBlocks(BlockVerifier consumer, CancellationMonitor monitor) throws IOException {
         if (consumer == null) throw new IllegalArgumentException("Missing compressed TIFF consumer");
+        CancellationMonitor active = monitor != null ? monitor : cancel;
         for (long block = 0; block < nativeBlocks(); block++) {
+            active.check("Source raster audit");
             Plane plane = plane(block);
             consumer.verify(block, readCompressed(plane, localBlock(plane, block)));
         }
@@ -165,6 +177,7 @@ public final class GeoTiffWindowSource implements RasterWindowSource {
 
     @Override public void read(long row, long column, int rows, int columns, float[] values, boolean[] valid) throws IOException {
         if (closed) throw new IOException("GeoTIFF source is closed");
+        cancel.check("Raster read");
         checkWindow(row, column, rows, columns);
         int cells = Math.multiplyExact(rows, columns);
         if (valid == null || valid.length < cells || (values != null && values.length < cells))
@@ -175,6 +188,7 @@ public final class GeoTiffWindowSource implements RasterWindowSource {
         }
         // Keep the active data and mask strip bands together, even when their tile heights differ.
         for (int first = 0; first < rows; ) {
+            cancel.check("Raster read");
             long current = row + first;
             int count = (int) Math.min(rows - first, Math.min(data.blockHeight - current % data.blockHeight,
                     mask.blockHeight - current % mask.blockHeight));
@@ -197,6 +211,7 @@ public final class GeoTiffWindowSource implements RasterWindowSource {
             long blockRow = by * plane.blockHeight;
             long firstRow = Math.max(row, blockRow), lastRow = Math.min(toRow, blockRow + plane.blockHeight);
             for (long bx = column / plane.blockWidth; bx <= (toColumn - 1) / plane.blockWidth; bx++) {
+                cancel.check("Raster read");
                 long blockCol = bx * plane.blockWidth;
                 long firstCol = Math.max(column, blockCol), lastCol = Math.min(toColumn, blockCol + plane.blockWidth);
                 long id = by * plane.blocksAcross + bx;

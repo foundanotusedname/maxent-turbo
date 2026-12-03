@@ -64,8 +64,10 @@ Every command writes a single UTF-8 JSON envelope (`{"ok":true|false, ...}`) to 
 
 Key fields:
 - **`outputScale`**: `cloglog` (default), `logistic`, `raw`, or `cumulative`.
+- **`scenarios[]`**: each scenario maps variable names to GeoTIFF (`.tif`/`.tiff`), ASC (`.asc`), GRD (`.grd`), BIL (`.bil`), or MXE (`.mxe`) rasters. Optional `productIds` overrides the emitted product subset for that scenario (e.g., binary-only future outputs without allocating or writing Float32 rasters).
 - **`products[]`**: `kind` in `continuous`, `binary`, `clamping`; `statistic` in `mean`, `std`, `member` (with `member: "rep-0"`). Codecs: `deflate` (`level` 0–9), `lzw`, or `none`; TIFF `predictor`: `1` (none), `2` (horizontal integer), `3` (floating-point). Optional `forceBigTiff: true`.
-- **`inputVerification`**: `blocks` (default; records and verifies per-compressed-block SHA-256 digests in the read buffer before decompression) or `sha256` (adds whole-file SHA-256 check). Passing `sourceSealDirectory` from an earlier job reuses verified block seals across runs with zero rescanning.
+- **`inputVerification`**: `blocks` (default; records and verifies per-compressed-block SHA-256 digests in the read buffer before decompression), `sha256` (adds whole-file SHA-256 check), or `none` (skip content hashing and verify metadata only). Passing `sourceSealDirectory` from an earlier job reuses verified block seals across runs with zero rescanning.
+- **`skipInputAudit`** (training requests): optional boolean (`false` by default) to skip full SHA-256 content hashing of training rasters. Training defaults to `outputgrids: false` (all user rasters are generated as Deflate GeoTIFFs via `matrix-project`).
 - **`outputLayout`**: `scenario-first` (default) or `species-first` (writes products under `<productDirectory>/<species>/projections/<scenario>/`).
 - **`productProfile`**: `native-float32` (default: Float32 continuous/clamping, UInt8 binary `0/1/255`) or `legacy-uint16` (compatibility profile for legacy UInt16 pipelines `0/10000/65535`).
 

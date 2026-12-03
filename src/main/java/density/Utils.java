@@ -142,14 +142,49 @@ public class Utils {
     }
 
     static PrintStream logOut = null;
+    private static final Object LOG_LOCK = new Object();
+    private static final ThreadLocal<Boolean> SUPPRESS_WORKER_PROGRESS = new ThreadLocal<Boolean>();
+    private static volatile long trainingLoopStartedNanos;
+    private static volatile int trainingTotalRuns = 1;
+    private static volatile int trainingCompletedRuns = 0;
+
+    static void setWorkerProgressSuppressed(boolean suppressed) {
+        if (suppressed) SUPPRESS_WORKER_PROGRESS.set(Boolean.TRUE);
+        else SUPPRESS_WORKER_PROGRESS.remove();
+    }
+    static boolean isWorkerProgressSuppressed() { return Boolean.TRUE.equals(SUPPRESS_WORKER_PROGRESS.get()); }
+    static void startTrainingProgress(int totalRuns) {
+        trainingTotalRuns = Math.max(1, totalRuns);
+        trainingCompletedRuns = 0;
+        trainingLoopStartedNanos = System.nanoTime();
+    }
+    static int trainingTotalRuns() { return trainingTotalRuns; }
+    static int trainingCompletedRuns() { return trainingCompletedRuns; }
+    static long trainingLoopStartedNanos() { return trainingLoopStartedNanos; }
+    static void completeTrainingRun(int completed, String species) {
+        trainingCompletedRuns = completed;
+        String msg = "Training (" + completed + "/" + trainingTotalRuns + ")" + (species == null ? "" : ": " + species);
+        updateTrainingFraction(completed, msg);
+    }
+    static void updateTrainingFraction(double completedUnits, String message) {
+        int total = trainingTotalRuns;
+        double clamped = Math.max(0.0, Math.min(total, completedUnits));
+        double elapsed = Math.max(1e-6, (System.nanoTime() - trainingLoopStartedNanos) / 1e9);
+        Long eta = clamped >= total ? Long.valueOf(0L)
+                : (clamped >= 0.25 && elapsed >= 1.0 ? Long.valueOf((long) Math.ceil((total - clamped) * elapsed / clamped)) : null);
+        TrainingProgress.progress(message, 100.0 * clamped / total, eta);
+    }
+
     static void openLog(String dir, String logfile) throws IOException {
 	if (logOut==null && logfile!=null && dir!=null)
 	    logOut = new PrintStream(new FileOutputStream(new File(dir,logfile), false));
     }
-    static void closeLog() { if (logOut!=null) logOut.close(); logOut=null; }
+    static void closeLog() { synchronized (LOG_LOCK) { if (logOut!=null) logOut.close(); logOut=null; } }
     static void echo(String s) {
-	if (logOut!=null) 
-	    logOut.print(s);
+	synchronized (LOG_LOCK) {
+	    if (logOut!=null)
+		logOut.print(s);
+	}
     }
     static long startTime, lastReportedTime;
     static void startTimer() { 
@@ -158,14 +193,16 @@ public class Utils {
 
     static void echoln() { echoln(""); }
     static void echoln(String s) {
-	if (logOut!=null) {
-	    long time = System.currentTimeMillis();
-	    if (time>lastReportedTime+1000) {
-		logOut.println("Time since start: " + (time-startTime)/1000.0);
-		lastReportedTime = time;
+	synchronized (LOG_LOCK) {
+	    if (logOut!=null) {
+		long time = System.currentTimeMillis();
+		if (time>lastReportedTime+1000) {
+		    logOut.println("Time since start: " + (time-startTime)/1000.0);
+		    lastReportedTime = time;
+		}
+		logOut.println(s);
+		logOut.flush();
 	    }
-	    logOut.println(s);
-	    logOut.flush();
 	}
     }
 
@@ -177,8 +214,10 @@ public class Utils {
 	long tot = runtime.totalMemory();
 	long free = runtime.freeMemory();
 	long max = runtime.maxMemory();
-	echoln(s + ": max memory " + max + ", total allocated " + tot + ", free " + free + ", used " + (tot-free) + ", increment " + (tot-free-lastMem));
-	lastMem = tot-free;
+	synchronized (LOG_LOCK) {
+	    echoln(s + ": max memory " + max + ", total allocated " + tot + ", free " + free + ", used " + (tot-free) + ", increment " + (tot-free-lastMem));
+	    lastMem = tot-free;
+	}
     }
 
     static String protectFileName(String s) {
@@ -187,6 +226,7 @@ public class Utils {
 
     static void reportDoing(String s) {
 	echoln(s);
+	if (isWorkerProgressSuppressed()) return;
 	progressMsg = s;
 	lastProgress = -1.0;
 	TrainingProgress.stage(s);
@@ -200,7 +240,11 @@ public class Utils {
     static void reportProgress(double x, String suffix) { reportProgress(progressMsg+suffix, x); }
     static void reportProgress(double x) { reportProgress(progressMsg, x); }
     static void reportProgress(String s, double x) {
-	TrainingProgress.progress(s, x);
+	reportProgress(s, x, null);
+    }
+    static void reportProgress(String s, double x, Long etaSeconds) {
+	if (isWorkerProgressSuppressed()) return;
+	TrainingProgress.progress(s, x, etaSeconds);
 	if (progressMonitor!=null && (x-lastProgress) >= .005) {
 	    progressMonitor.setProgress((int) x);
 	    progressMonitor.setNote(s);
@@ -209,17 +253,19 @@ public class Utils {
     }
 
     static String logError(String s, Throwable e) {
-	String msg = s + (e==null ? "" : ": "+e.toString());
-	echoln(msg);
-	if (e!=null) {
-	    if (verbose) e.printStackTrace(System.out);
-	    if (logOut!=null) {
-		e.printStackTrace(logOut);
-		logOut.flush();
+	synchronized (LOG_LOCK) {
+	    String msg = s + (e==null ? "" : ": "+e.toString());
+	    echoln(msg);
+	    if (e!=null) {
+		if (verbose) e.printStackTrace(System.out);
+		if (logOut!=null) {
+		    e.printStackTrace(logOut);
+		    logOut.flush();
+		}
 	    }
+	    else if (logOut!=null) new Exception().printStackTrace(logOut);
+	    return msg;
 	}
-	else if (logOut!=null) new Exception().printStackTrace(logOut);
-	return msg;
     }
 
     static void popupError(String s, Throwable e) {

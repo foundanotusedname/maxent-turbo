@@ -12,7 +12,7 @@ maxent_matrix_request(
   memory_budget_mib = NULL,
   parallelism = NULL,
   output_scale = c("cloglog", "logistic", "raw", "cumulative"),
-  input_verification = c("blocks", "sha256"),
+  input_verification = c("blocks", "sha256", "none"),
   source_seal_directory = NULL,
   output_layout = c("scenario-first", "species-first"),
   product_directory = NULL,
@@ -32,7 +32,8 @@ specifications from \code{\link[=maxent_scenario]{maxent_scenario()}}, \code{\li
 \item{output_scale}{One of \code{"cloglog"}, \code{"logistic"}, \code{"raw"}, or
 \code{"cumulative"}.}
 
-\item{input_verification}{One of \code{"blocks"} or \code{"sha256"}.}
+\item{input_verification}{One of \code{"blocks"}, \code{"sha256"}, or \code{"none"} (skip
+source raster content hashing and verify metadata only).}
 
 \item{source_seal_directory}{Optional directory of reusable input seals.}
 

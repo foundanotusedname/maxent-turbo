@@ -11,7 +11,12 @@ import java.util.concurrent.TimeUnit;
 /** A hard-killed process resumes its durable prefix and publishes the same GeoTIFF bytes. */
 public final class MatrixResumeTest {
     public static void main(String[] args) throws Exception {
-        if (args.length == 1) {
+        if (args.length == 1 || args.length == 2) {
+            if (args.length == 2) {
+                Path gate = Paths.get(args[1]);
+                long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+                while (!Files.isRegularFile(gate) && System.nanoTime() < waitUntil) Thread.sleep(5);
+            }
             MatrixProjection.run(Json.read(Paths.get(args[0])));
             return;
         }
@@ -35,11 +40,13 @@ public final class MatrixResumeTest {
                         JobStore.map("id", "binary_p10", "kind", "binary", "threshold", "p10"),
                         JobStore.map("id", "binary_maxss", "kind", "binary", "threshold", "maxss")));
         Path requestFile = root.resolve("request.json");
+        Path gate = root.resolve("start.gate");
         FilesEx.writeJson(requestFile, request);
         String java = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
         Process child = new ProcessBuilder(java, "-Xmx144m", "-cp", System.getProperty("java.class.path"),
-                MatrixResumeTest.class.getName(), requestFile.toString()).redirectErrorStream(true)
+                MatrixResumeTest.class.getName(), requestFile.toString(), gate.toString()).redirectErrorStream(true)
                 .redirectOutput(root.resolve("interrupted.log").toFile()).start();
+        Files.write(gate, new byte[0]);
         Path progress = interrupted.resolve("matrix-progress.json");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         try {

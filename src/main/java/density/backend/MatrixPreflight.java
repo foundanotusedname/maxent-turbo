@@ -192,8 +192,9 @@ public final class MatrixPreflight {
                 scratchBytes = Math.addExact(scratchBytes, Math.multiplyExact(layout.checkpointIndexBytes(), plan.models.size()));
             }
             for (SharedScenarioSource.Layer layer : scene.distinct.values()) {
-                if (sources.add(layer.path)) scratchBytes = Math.addExact(scratchBytes, Math.multiplyExact(32L, layer.nativeBlocks));
-                if (layer.mxe && scene.layouts[0].tiled) scratchBytes = Math.addExact(scratchBytes,
+                if (!"none".equals(plan.verification) && sources.add(layer.path))
+                    scratchBytes = Math.addExact(scratchBytes, Math.multiplyExact(32L, layer.nativeBlocks));
+                if (layer.isSequential() && scene.layouts[0].tiled) scratchBytes = Math.addExact(scratchBytes,
                         Math.multiplyExact(4L * scene.grid.width, scene.grid.height));
             }
         }

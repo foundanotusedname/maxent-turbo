@@ -25,6 +25,11 @@ def main():
         return 0
 
     emit({"event": "task_start", "total_scenarios": 1, "total_models": 2, "total_strips": 1})
+    if request.get("inputVerification") == "none":
+        emit({
+            "event": "log",
+            "message": "Skipped source raster SHA-256 audit for scenario [current] (metadata check only).",
+        })
     if mode == "wait":
         time.sleep(6)
         Path(request["unexpected_exit_marker"]).touch()

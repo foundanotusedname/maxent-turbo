@@ -131,5 +131,114 @@ class RealJarIntegrationTest(unittest.TestCase):
             self.assertEqual(hashes[1], hashes[4], "Outputs must be SHA-256 identical across parallelism=1 and 4")
 
 
+def _write_asc_layers(directory: Path, shift: float = 0.0) -> dict[str, Path]:
+    directory.mkdir(parents=True, exist_ok=True)
+    header = "ncols 12\nnrows 12\nxllcorner 0\nyllcorner 0\ncellsize 1\nNODATA_value -9999\n"
+    layers: dict[str, Path] = {}
+    for name in ("v1", "v2"):
+        lines = [header]
+        for row in range(12):
+            vals = []
+            lat = (11 - row) + 0.5
+            for col in range(12):
+                lon = col + 0.5
+                if name == "v1" and row == 11 and col == 0:
+                    vals.append("-9999")
+                elif name == "v1":
+                    vals.append(f"{0.75 * (lon - 0.5) + 0.1 * (lat - 0.5) + shift:.6f}")
+                else:
+                    vals.append(f"{0.3 * (lon - 0.5) + 0.1 * (lat - 0.5) ** 2 + shift:.6f}")
+            lines.append(" ".join(vals) + "\n")
+        target = directory / f"{name}.asc"
+        target.write_text("".join(lines), encoding="ascii")
+        layers[name] = target
+    return layers
+
+
+@unittest.skipUnless(
+    os.environ.get("MAXENT_MATRIX_JAR"),
+    "Set MAXENT_MATRIX_JAR to run real-JAR integration tests",
+)
+class RealJarScenarioOverrideTest(unittest.TestCase):
+    def test_skip_audit_asc_inputs_and_binary_only_scenario_product_ids(self):
+        import json
+
+        jar = Path(os.environ["MAXENT_MATRIX_JAR"]).resolve(strict=True)
+        projector = MatrixProjector(jar_path=jar)
+
+        with tempfile.TemporaryDirectory(prefix="maxent-py-asc-") as tmpdir:
+            root = Path(tmpdir)
+            cur_asc = _write_asc_layers(root / "current_asc", shift=0.0)
+            fut_asc = _write_asc_layers(root / "future_asc", shift=0.2)
+
+            samples_lines = ["species,longitude,latitude"]
+            for row in range(3, 8):
+                for col in range(4, 10):
+                    samples_lines.append(f"fixture,{col + 0.5},{(11 - row) + 0.5}")
+            samples_csv = root / "samples.csv"
+            samples_csv.write_text("\n".join(samples_lines) + "\n", encoding="utf-8")
+
+            train_req = root / "train.json"
+            train_out = root / "training"
+            train_req.write_text(json.dumps({
+                "samples": str(samples_csv),
+                "environment": str(root / "current_asc"),
+                "outputDirectory": str(train_out),
+                "skipInputAudit": True,
+                "options": {
+                    "randomseed": False,
+                    "randomseedvalue": 42,
+                    "threads": 2,
+                    "maximumiterations": 40,
+                    "pictures": False,
+                },
+            }), encoding="utf-8")
+            train_proc = subprocess.run(
+                [str(projector.java_path), "-Xmx256m", "-jar", str(jar), "train-archive", str(train_req)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True,
+            )
+            train_payload = json.loads(train_proc.stdout)
+            self.assertTrue(train_payload["ok"])
+            archive_dir = train_payload["result"]["models"][0]["directory"]
+
+            events = []
+            proj_out = root / "projection"
+            request = {
+                "schemaVersion": 1,
+                "outputDirectory": str(proj_out),
+                "memoryBudgetMiB": 256,
+                "parallelism": 2,
+                "outputScale": "cloglog",
+                "inputVerification": "none",
+                "scenarios": [
+                    {"id": "current", "layers": {k: str(v) for k, v in cur_asc.items()}},
+                    {
+                        "id": "future",
+                        "layers": {k: str(v) for k, v in fut_asc.items()},
+                        "productIds": ["binary_p10"],
+                    },
+                ],
+                "models": [{"id": "fixture", "package": archive_dir}],
+                "products": [
+                    {"id": "mean", "kind": "continuous", "statistic": "mean", "codec": "deflate"},
+                    {"id": "binary_p10", "kind": "binary", "statistic": "mean", "codec": "deflate", "threshold": "p10"},
+                ],
+            }
+            result = projector.run_streaming(request, on_progress=events.append)
+            data = result.to_dict()
+            self.assertEqual(data["status"], "completed")
+            self.assertEqual(data["inputVerification"], "none")
+            self.assertEqual(events[0]["event"], "task_start")
+            self.assertEqual(events[-1]["event"], "task_complete")
+            cur_arts = [a for a in data["artifacts"] if a["scenarioId"] == "current"]
+            fut_arts = [a for a in data["artifacts"] if a["scenarioId"] == "future"]
+            self.assertEqual({a["productId"] for a in cur_arts}, {"mean", "binary_p10"})
+            self.assertEqual([a["productId"] for a in fut_arts], ["binary_p10"])
+            self.assertEqual(fut_arts[0]["sampleType"], "UINT8")
+            fut_dir = Path(fut_arts[0]["path"]).parent
+            self.assertEqual(sorted(p.name for p in fut_dir.glob("*.tif")),
+                             ["fixture_future_binary_p10_uint8.tif"])
+
+
 if __name__ == "__main__":
     unittest.main()

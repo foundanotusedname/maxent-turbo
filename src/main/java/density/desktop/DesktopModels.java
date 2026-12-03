@@ -112,11 +112,20 @@ final class DesktopModels {
     }
 
     static Map<String, Object> archive(Path directory) {
+        return archive(directory, true);
+    }
+
+    /** Load metadata for a freshly verified and published model without re-hashing its core files. */
+    static Map<String, Object> archivePublished(Path directory) {
+        return archive(directory, false);
+    }
+
+    private static Map<String, Object> archive(Path directory, boolean verifyDigests) {
         String label = directory.getFileName().toString();
         if ("model".equals(label) && directory.getParent() != null && directory.getParent().getFileName() != null)
             label = directory.getParent().getFileName().toString();
         try {
-            ModelArchive archive = ModelArchive.open(directory);
+            ModelArchive archive = ModelArchive.open(directory, verifyDigests);
             if (archive.manifest().containsKey("speciesId")) label = archive.speciesId();
             List<ModelArchive.Member> members = archive.members();
             boolean multiple = members.size() > 1;
@@ -217,17 +226,19 @@ final class DesktopModels {
         try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                 FileLock lock = channel.lock()) {
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                if (packageId.equals(ModelArchive.verify(target).get("packageId"))) return target;
+                if (packageId.equals(ModelArchive.open(target).packageId())) return target;
                 throw new IOException(text("The destination contains a different model. Choose a new output folder: ",
                         "目标目录中已有其他模型。请选择新的输出目录：") + target);
             }
-            if (!packageId.equals(ModelArchive.verify(archive).get("packageId")))
+            if (!ModelArchive.verifyManifestId(archive, packageId))
                 throw new IOException(text("The trained model archive ID differs from the expected ID: ",
                         "训练后的模型存档 ID 与预期不符：") + archive);
             Path stage = Files.createTempDirectory(directory, ".model-publish-");
             try {
-                linkArchive(archive, stage);
-                if (!packageId.equals(ModelArchive.verify(stage).get("packageId")))
+                boolean copied = linkArchive(archive, stage);
+                boolean ok = copied ? packageId.equals(ModelArchive.open(stage).packageId())
+                        : ModelArchive.verifyManifestId(stage, packageId);
+                if (!ok)
                     throw new IOException(text("The staged model archive ID differs from the expected ID: ",
                             "待发布的模型存档 ID 与预期不符：") + stage);
                 if (Files.exists(target, LinkOption.NOFOLLOW_LINKS))
@@ -241,7 +252,8 @@ final class DesktopModels {
         }
     }
 
-    private static void linkArchive(Path source, Path target) throws IOException {
+    private static boolean linkArchive(Path source, Path target) throws IOException {
+        final boolean[] copied = {false};
         Files.walkFileTree(source, new SimpleFileVisitor<Path>() {
             @Override public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attrs) throws IOException {
                 if (!path.equals(source)) Files.createDirectory(target.resolve(source.relativize(path)));
@@ -256,10 +268,12 @@ final class DesktopModels {
                     Files.createLink(destination, path);
                 } catch (UnsupportedOperationException | IOException unlinked) {
                     Files.copy(path, destination);
+                    copied[0] = true;
                 }
                 return FileVisitResult.CONTINUE;
             }
         });
+        return copied[0];
     }
 
     static void deleteStaging(Path directory) throws IOException {

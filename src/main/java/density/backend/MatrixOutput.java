@@ -23,9 +23,10 @@ final class MatrixOutput {
     MatrixOutput(MatrixRequest request, MatrixRequest.Scenario scene, MatrixRequest.Model model, int productIndex,
                  long committed, Path work) throws IOException {
         this.model = model;
-        this.product = request.products.get(productIndex);
+        int globalIndex = scene.productIndices[productIndex];
+        this.product = request.products.get(globalIndex);
         this.scenario = scene.id;
-        this.threshold = model.thresholds[productIndex];
+        this.threshold = model.thresholds[globalIndex];
         layout = scene.layouts[productIndex];
         String name = filename(model.id, scenario, product.id, layout.sampleType);
         path = request.speciesFirst
@@ -120,15 +121,34 @@ final class MatrixOutput {
         String scale = (String) request.getOrDefault("outputScale", "cloglog");
         PipelineProductProfile profile = PipelineProductProfile.parse(request.get("productProfile"), scale);
         Set<Path> expected = new HashSet<Path>();
+        Map<String,Map<String,Object>> productById = new java.util.LinkedHashMap<String,Map<String,Object>>();
+        for (Object productEntry : MatrixRequest.list(request, "products")) {
+            Map<String,Object> product = Json.object(productEntry);
+            String id = MatrixRequest.safeId(product.get("id"), "product id");
+            productById.put(id, product);
+        }
         for (Object modelEntry : MatrixRequest.list(request, "models")) {
             String model = MatrixRequest.safeId(Json.object(modelEntry).get("id"), "model id");
             for (Object scenarioEntry : MatrixRequest.list(request, "scenarios")) {
-                String scenario = MatrixRequest.safeId(Json.object(scenarioEntry).get("id"), "scenario id");
+                Map<String,Object> scenarioMap = Json.object(scenarioEntry);
+                String scenario = MatrixRequest.safeId(scenarioMap.get("id"), "scenario id");
                 Path folder = speciesFolder(root, model, scenario);
                 if (!Files.isRegularFile(marker(folder, owner), LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("Missing projection destination ownership record: " + folder);
-                for (Object productEntry : MatrixRequest.list(request, "products")) {
-                    Map<String,Object> product = Json.object(productEntry);
+                Iterable<Map<String,Object>> chosenProducts;
+                if (scenarioMap.containsKey("productIds")) {
+                    java.util.List<Map<String,Object>> subset = new java.util.ArrayList<Map<String,Object>>();
+                    for (Object pidObj : MatrixRequest.list(scenarioMap, "productIds")) {
+                        String pid = MatrixRequest.string(pidObj, "scenario productId");
+                        Map<String,Object> found = productById.get(pid);
+                        if (found == null) throw new IOException("Unknown productId in scenario " + scenario + ": " + pid);
+                        subset.add(found);
+                    }
+                    chosenProducts = subset;
+                } else {
+                    chosenProducts = productById.values();
+                }
+                for (Map<String,Object> product : chosenProducts) {
                     String id = MatrixRequest.safeId(product.get("id"), "product id");
                     MatrixRequest.Kind kind = MatrixRequest.Kind.valueOf(((String) product.get("kind")).toUpperCase(Locale.ROOT));
                     String name = filename(model, scenario, id, MatrixRequest.Product.type(kind, profile));

@@ -24,6 +24,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 package density;
 
 import java.io.*;
+import java.nio.charset.Charset;
 import java.text.*;
 import java.util.*;
 import java.util.zip.*;
@@ -56,6 +57,22 @@ public class GridWriter {
     private NumberFormat asciiFormatter;
     private DecimalFormat asciiFormatterSnapshot;
     private boolean asciiFastScientific;
+    private BufferedOutputStream mxeRawOut, ascRawOut, grdRawOut;
+    private GZIPOutputStream mxeHeaderGzip;
+    private boolean parallelMxeActive, parallelAscActive, parallelGrdActive;
+
+    static final class EncodedChunk {
+	final byte[] bytes;
+	final boolean hasValid;
+	final double minVal, maxVal;
+
+	EncodedChunk(byte[] bytes, boolean hasValid, double minVal, double maxVal) {
+	    this.bytes = bytes;
+	    this.hasValid = hasValid;
+	    this.minVal = minVal;
+	    this.maxVal = maxVal;
+	}
+    }
 
     public GridWriter(Grid grid, String fileName, boolean notscientific) throws IOException {
 	this(grid, fileName);
@@ -98,8 +115,9 @@ public class GridWriter {
 
     void writeMXEinit() throws IOException {
 	outputFormat = MXE;
-	ObjectOutputStream out1 = new ObjectOutputStream(new GZIPOutputStream(
-	    new BufferedOutputStream(new FileOutputStream(fileName), 64 * 1024)));
+	mxeRawOut = new BufferedOutputStream(new FileOutputStream(fileName), 256 * 1024);
+	mxeHeaderGzip = new GZIPOutputStream(mxeRawOut, 64 * 1024);
+	ObjectOutputStream out1 = new ObjectOutputStream(mxeHeaderGzip);
 	dimension.write(out1);
 	out1.writeInt(grid.getNODATA_value());
 	out1.writeInt(grid.getType());
@@ -117,7 +135,8 @@ public class GridWriter {
 	else {
 	    grdfile = root+".grd"; grifile = root+".gri";
 	}
-	out = new LittleEndianOutputStream(new BufferedOutputStream(new FileOutputStream(grifile), 64 * 1024));
+	grdRawOut = new BufferedOutputStream(new FileOutputStream(grifile), 256 * 1024);
+	out = new LittleEndianOutputStream(grdRawOut);
     }
 
     void writeGRDheader() throws IOException {
@@ -168,17 +187,36 @@ public class GridWriter {
 
     public void close() throws IOException {
 	flushAsciiRow();
-	if (out!=null && out instanceof ObjectOutputStream) 
-	    ((ObjectOutputStream) out).close(); 
-	if (out!=null && out instanceof LittleEndianOutputStream) 
-	    ((LittleEndianOutputStream) out).close(); 
+	if (parallelMxeActive) {
+	    if (mxeRawOut != null) {
+		mxeRawOut.flush();
+		mxeRawOut.close();
+	    }
+	} else if (out!=null && out instanceof ObjectOutputStream) {
+	    ((ObjectOutputStream) out).close();
+	}
+	if (parallelGrdActive) {
+	    if (grdRawOut != null) {
+		grdRawOut.flush();
+		grdRawOut.close();
+	    }
+	} else if (out!=null && out instanceof LittleEndianOutputStream) {
+	    ((LittleEndianOutputStream) out).close();
+	}
 	boolean asciiWriteFailed = false;
-	if (printout!=null) {
+	if (parallelAscActive) {
+	    if (ascRawOut != null) {
+		ascRawOut.flush();
+		ascRawOut.close();
+	    }
+	} else if (printout!=null) {
 	    printout.close();
 	    asciiWriteFailed = outputFormat==ASC && printout.checkError();
 	}
 	asciiFormatter=null; asciiFormatterSnapshot=null; asciiFastScientific=false;
 	asciiRow=null; asciiBuffer=null;
+	mxeRawOut=null; mxeHeaderGzip=null; ascRawOut=null; grdRawOut=null;
+	parallelMxeActive=false; parallelAscActive=false; parallelGrdActive=false;
 	if (outputFormat==GRD && !Utils.interrupt)
 	    writeGRDheader();
 	if (Utils.interrupt) {
@@ -305,7 +343,8 @@ public class GridWriter {
     
     void writeASCinit() throws IOException {
 	outputFormat = ASC;
-	printout = Utils.writer(fileName);
+	ascRawOut = new BufferedOutputStream(new FileOutputStream(fileName), 256 * 1024);
+	printout = new PrintWriter(ascRawOut);
 	writeHeader(printout, dimension, grid.getNODATA_value());
 	nf = getNF(grid);
 	isInt = grid instanceof GridByte || grid instanceof GridUbyte || grid instanceof GridInt || grid instanceof GridShort;
@@ -365,6 +404,233 @@ public class GridWriter {
 	asciiRow.setLength(0);
     }
 
+
+    boolean prepareParallelEncode() throws IOException {
+	int type = grid.getType();
+	if (outputFormat == MXE && type == Grid.FLOAT && mxeHeaderGzip != null && mxeRawOut != null) {
+	    ((ObjectOutputStream) out).flush();
+	    mxeHeaderGzip.finish();
+	    mxeRawOut.flush();
+	    parallelMxeActive = true;
+	    return true;
+	}
+	if (outputFormat == ASC && printout != null && ascRawOut != null) {
+	    flushAsciiRow();
+	    printout.flush();
+	    ascRawOut.flush();
+	    if (nf != asciiFormatter) prepareAsciiFormatter();
+	    if (asciiNoData == null || asciiNoDataValue != grid.getNODATA_value()) {
+		asciiNoDataValue = grid.getNODATA_value();
+		asciiNoData = Integer.toString(asciiNoDataValue);
+	    }
+	    parallelAscActive = true;
+	    return true;
+	}
+	if (outputFormat == GRD && type == Grid.FLOAT && grdRawOut != null) {
+	    ((com.macfaq.io.LittleEndianOutputStream) out).flush();
+	    grdRawOut.flush();
+	    parallelGrdActive = true;
+	    return true;
+	}
+	return false;
+    }
+
+    EncodedChunk encodeChunkFloat(float[] values, boolean[] valid, int offset, int rows, int cols) throws IOException {
+	int n = rows * cols;
+	if (n <= 0) return new EncodedChunk(new byte[0], false, 0.0, 0.0);
+	int nodata = grid.getNODATA_value();
+	if (parallelMxeActive) {
+	    int byteLen = n * 4;
+	    int nodataBits = Float.floatToRawIntBits((float) nodata);
+	    ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(1024, byteLen / 3));
+	    boolean localStarted = false;
+	    double localMin = 0.0, localMax = 0.0;
+	    GZIPOutputStream gz = new GZIPOutputStream(baos, 16 * 1024);
+	    try {
+		byte[] buf = new byte[Math.min(64 * 1024, byteLen + 5)];
+		buf[0] = (byte) ObjectStreamConstants.TC_BLOCKDATALONG;
+		buf[1] = (byte) (byteLen >>> 24);
+		buf[2] = (byte) (byteLen >>> 16);
+		buf[3] = (byte) (byteLen >>> 8);
+		buf[4] = (byte) byteLen;
+		int pos = 5;
+		for (int i = 0; i < n; i++) {
+		    int idx = offset + i;
+		    int bits;
+		    if (valid[idx]) {
+			float fv = values[idx];
+			double dv = fv;
+			if (!localStarted || dv < localMin) localMin = dv;
+			if (!localStarted || dv > localMax) localMax = dv;
+			localStarted = true;
+			bits = Float.floatToRawIntBits(fv);
+		    } else {
+			bits = nodataBits;
+		    }
+		    if (pos + 4 > buf.length) {
+			gz.write(buf, 0, pos);
+			pos = 0;
+		    }
+		    buf[pos++] = (byte) (bits >>> 24);
+		    buf[pos++] = (byte) (bits >>> 16);
+		    buf[pos++] = (byte) (bits >>> 8);
+		    buf[pos++] = (byte) bits;
+		}
+		if (pos > 0) gz.write(buf, 0, pos);
+	    } finally {
+		gz.close();
+	    }
+	    return new EncodedChunk(baos.toByteArray(), localStarted, localMin, localMax);
+	}
+	if (parallelGrdActive) {
+	    byte[] buf = new byte[n * 4];
+	    int nodataBits = Float.floatToRawIntBits((float) nodata);
+	    boolean localStarted = false;
+	    double localMin = 0.0, localMax = 0.0;
+	    int pos = 0;
+	    for (int i = 0; i < n; i++) {
+		int idx = offset + i;
+		int bits;
+		if (valid[idx]) {
+		    float fv = values[idx];
+		    double dv = fv;
+		    if (!localStarted || dv < localMin) localMin = dv;
+		    if (!localStarted || dv > localMax) localMax = dv;
+		    localStarted = true;
+		    bits = Float.floatToRawIntBits(fv);
+		} else {
+		    bits = nodataBits;
+		}
+		buf[pos++] = (byte) bits;
+		buf[pos++] = (byte) (bits >>> 8);
+		buf[pos++] = (byte) (bits >>> 16);
+		buf[pos++] = (byte) (bits >>> 24);
+	    }
+	    return new EncodedChunk(buf, localStarted, localMin, localMax);
+	}
+	if (parallelAscActive) {
+	    StringBuilder sb = new StringBuilder(Math.max(256, n * 10));
+	    NumberFormat localNf = null;
+	    String noDataStr = asciiNoData;
+	    boolean fastSci = asciiFastScientific;
+	    boolean intMode = isInt;
+	    String newline = asciiNewline;
+	    for (int r = 0; r < rows; r++) {
+		int base = offset + r * cols;
+		for (int c = 0; c < cols; c++) {
+		    if (c != 0) sb.append(' ');
+		    int idx = base + c;
+		    if (valid[idx]) {
+			if (intMode) sb.append((int) values[idx]);
+			else if (!fastSci || !ExactScientificFormatter.append(values[idx], sb)) {
+			    if (localNf == null) localNf = (NumberFormat) nf.clone();
+			    sb.append(localNf.format(values[idx]));
+			}
+		    } else {
+			sb.append(noDataStr);
+		    }
+		}
+		sb.append(newline);
+	    }
+	    int len = sb.length();
+	    byte[] bytes = new byte[len];
+	    boolean allAscii = true;
+	    for (int i = 0; i < len; i++) {
+		char ch = sb.charAt(i);
+		if (ch >= 128) { allAscii = false; break; }
+		bytes[i] = (byte) ch;
+	    }
+	    if (!allAscii) bytes = sb.toString().getBytes(Charset.defaultCharset());
+	    return new EncodedChunk(bytes, false, 0.0, 0.0);
+	}
+	throw new IllegalStateException("Parallel encoding not prepared for " + fileName);
+    }
+
+    void writeEncodedChunk(EncodedChunk chunk) throws IOException {
+	if (chunk == null) return;
+	if (chunk.hasValid) {
+	    if (!started || chunk.minVal < minWritten) minWritten = chunk.minVal;
+	    if (!started || chunk.maxVal > maxWritten) maxWritten = chunk.maxVal;
+	    started = true;
+	}
+	if (chunk.bytes.length == 0) return;
+	if (parallelMxeActive) mxeRawOut.write(chunk.bytes);
+	else if (parallelAscActive) ascRawOut.write(chunk.bytes);
+	else if (parallelGrdActive) grdRawOut.write(chunk.bytes);
+    }
+
+    void writeStripFloat(float[] values, boolean[] valid, int rows, int cols) throws IOException {
+	int nodata = grid.getNODATA_value();
+	int type = grid.getType();
+	if ((outputFormat == MXE || outputFormat == GRD) && type == Grid.FLOAT) {
+	    for (int i = 0; i < rows * cols; i++) {
+		double value = nodata;
+		if (valid[i]) {
+		    value = values[i];
+		    double val = (float) value;
+		    if (!started || val < minWritten) minWritten = val;
+		    if (!started || val > maxWritten) maxWritten = val;
+		    started = true;
+		}
+		out.writeFloat((float) value);
+	    }
+	    return;
+	}
+	for (int r = 0; r < rows; r++) {
+	    int base = r * cols;
+	    for (int c = 0; c < cols; c++) {
+		int idx = base + c;
+		boolean hasData = valid[idx];
+		if (outputFormat == ASC) {
+		    if (c != 0) asciiRow.append(' ');
+		    if (hasData) {
+			if (isInt) asciiRow.append((int) values[idx]);
+			else appendAscii(values[idx]);
+		    } else {
+			if (asciiNoData == null || nodata != asciiNoDataValue) {
+			    asciiNoDataValue = nodata;
+			    asciiNoData = Integer.toString(nodata);
+			}
+			asciiRow.append(asciiNoData);
+		    }
+		    if (c == cols - 1) asciiRow.append(asciiNewline);
+		    if (c == cols - 1 || asciiRow.length() >= ASCII_BUFFER_CHARS) flushAsciiRow();
+		} else if (outputFormat == CSV) {
+		    if (dimension.coords != null)
+			printout.print(dimension.coords[c][0] + "," + dimension.coords[c][1] + ",");
+		    if (hasData) printout.println(values[idx]);
+		    else printout.println(nodata);
+		} else {
+		    double value = hasData ? values[idx] : nodata;
+		    if (hasData) {
+			double val = (float) value;
+			if (!started || val < minWritten) minWritten = val;
+			if (!started || val > maxWritten) maxWritten = val;
+			started = true;
+		    }
+		    switch (type) {
+		    case Grid.SHORT: out.writeShort((int) value); break;
+		    case Grid.INT: out.writeInt((int) value); break;
+		    case Grid.BYTE:
+			if (outputFormat == GRD) out.writeShort((int) value);
+			else out.writeByte((int) value);
+			break;
+		    case Grid.UBYTE:
+			if (hasData) {
+			    short val = (short) value;
+			    if (outputFormat == GRD) out.writeShort(val);
+			    else out.writeByte(val > 127 ? val - 256 : val);
+			} else {
+			    out.writeByte(outputFormat == GRD ? -1 : nodata);
+			}
+			break;
+		    case Grid.FLOAT: out.writeFloat((float) value); break;
+		    case Grid.DOUBLE: out.writeDouble(value); break;
+		    }
+		}
+	    }
+	}
+    }
 
     public static void writeGrids(Grid[] grids, String[] filenames, boolean notscientific) throws IOException {
 	int num = grids.length;

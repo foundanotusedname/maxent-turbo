@@ -53,12 +53,14 @@ jobs:
               density.ResumableProjectionTest \
               density.ScientificFormatterTest \
               density.backend.BackendCliTest \
+              density.backend.CancellationCoverageTest \
               density.backend.FixedSeedReplicateTest \
               density.backend.GeoTiffWindowSourceTest \
               density.backend.GeoTiffWriterTest \
               density.backend.MatrixProjectionTest \
               density.backend.MatrixReleaseCliTest \
               density.backend.MatrixResumeTest \
+              density.backend.MatrixScenarioOverrideTest \
               density.backend.MatrixThresholdTest \
               density.backend.ModelBundleTest
 

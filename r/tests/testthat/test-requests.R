@@ -83,20 +83,71 @@ test_that("scenario directory scanning and model helpers handle edge cases", {
 
   empty_dir <- file.path(root, "empty")
   dir.create(empty_dir)
-  expect_error(maxent_scenario("empty", empty_dir), "no GeoTIFF or MXE")
+  expect_error(maxent_scenario("empty", empty_dir), "no supported raster files")
 
   dup_dir <- file.path(root, "dup")
   dir.create(dup_dir)
   file.create(file.path(dup_dir, "bio1.tif"))
-  file.create(file.path(dup_dir, "bio1.mxe"))
+  file.create(file.path(dup_dir, "bio1.asc"))
   expect_error(maxent_scenario("dup", dup_dir), "Duplicate variable")
 
   good_dir <- file.path(root, "good")
   dir.create(good_dir)
   file.create(file.path(good_dir, "bio01.tif"))
+  file.create(file.path(good_dir, "bio02.asc"))
+  file.create(file.path(good_dir, "bio02.prj"))
+  file.create(file.path(good_dir, "bio03.grd"))
+  file.create(file.path(good_dir, "bio03.gri"))
+  file.create(file.path(good_dir, "bio04.bil"))
+  file.create(file.path(good_dir, "bio04.hdr"))
   file.create(file.path(good_dir, "bio12.mxe"))
-  sc <- maxent_scenario("good", good_dir)
-  expect_setequal(names(sc$layers), c("bio01", "bio12"))
+  sc <- maxent_scenario("good", good_dir, product_ids = "binary_p10")
+  expect_setequal(names(sc$layers), c("bio01", "bio02", "bio03", "bio04", "bio12"))
+  expect_identical(sc$productIds, list("binary_p10"))
+
+  # Singleton product_ids serializes as JSON array and input_verification = "none" is accepted
+  req_none <- maxent_matrix_request(
+    "products", sc, maxent_model("sp", "archive"),
+    list(maxent_product("mean"), maxent_product("binary_p10", "binary", threshold = "p10")),
+    input_verification = "none"
+  )
+  expect_identical(req_none$inputVerification, "none")
+  req_path <- tempfile(fileext = ".json")
+  on.exit(unlink(req_path), add = TRUE)
+  maxentturbo:::maxent_write_request(req_none, req_path)
+  raw_json <- paste(readLines(req_path, warn = FALSE), collapse = "")
+  expect_match(raw_json, '"productIds":["binary_p10"]', fixed = TRUE)
+  expect_match(raw_json, '"inputVerification":"none"', fixed = TRUE)
+
+  expect_error(maxent_scenario("bad1", good_dir, product_ids = character()), "product_ids")
+  expect_error(maxent_scenario("bad2", good_dir, product_ids = c("a", "a")), "product_ids")
+  expect_error(maxent_scenario("bad3", good_dir, product_ids = c("a", "")), "product_ids")
+
+  # maxent_train() forwards skip_input_audit = TRUE as skipInputAudit
+  captured_train <- NULL
+  local_mocked_bindings(
+    maxent_request_call = function(command, request, client = NULL, ...) {
+      captured_train <<- list(command = command, request = request)
+      list(ok = TRUE, result = list(status = "completed", models = list()))
+    }
+  )
+  maxent_train(
+    samples = file.path(root, "s.csv"),
+    environment = good_dir,
+    output_directory = file.path(root, "train-out"),
+    skip_input_audit = TRUE
+  )
+  expect_identical(captured_train$command, "train-archive")
+  expect_true(isTRUE(captured_train$request$skipInputAudit))
+  expect_error(
+    maxent_train(
+      samples = file.path(root, "s.csv"),
+      environment = good_dir,
+      output_directory = file.path(root, "train-out"),
+      skip_input_audit = "yes"
+    ),
+    class = "maxent_error"
+  )
 
   # maxent_model() and as_maxent_models() from training result records
   fake_training <- structure(list(

@@ -1,5 +1,6 @@
 package density;
 
+import density.backend.CancellationMonitor;
 import density.backend.FilesEx;
 import density.backend.GridGeometry;
 import density.backend.RasterWindowSource;
@@ -14,14 +15,21 @@ public final class MatrixMxeSource implements RasterWindowSource {
     private final Path path;
     private final GridGeometry geometry;
     private final int noData, type;
+    private final CancellationMonitor cancel;
     private ObjectInputStream input;
     private FileChannel cache;
     private long nextCell;
     private final ByteBuffer scratch = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN);
 
     public MatrixMxeSource(Path path, int epsg, boolean projected, Path spill) throws IOException {
+        this(path, epsg, projected, spill, CancellationMonitor.none());
+    }
+
+    public MatrixMxeSource(Path path, int epsg, boolean projected, Path spill, CancellationMonitor cancel) throws IOException {
         this.path = path;
+        this.cancel = cancel != null ? cancel : CancellationMonitor.none();
         if (epsg <= 0) throw new IllegalArgumentException("An authoritative CRS is required for MXE: " + path);
+        this.cancel.check("MXE open");
         input = LazyGrid.openMxe(Files.newInputStream(path));
         try {
             GridDimension dimension = new GridDimension(input);
@@ -45,8 +53,10 @@ public final class MatrixMxeSource implements RasterWindowSource {
 
     @Override public void read(long row, long column, int rows, int columns, float[] values, boolean[] valid)
             throws IOException {
+        cancel.check("MXE read");
         if (cache != null) {
             for (int r = 0; r < rows; r++) {
+                cancel.check("MXE read");
                 long position = ((row + r) * geometry.width + column) * Float.BYTES;
                 for (int c = 0; c < columns; ) {
                     int count = Math.min(columns - c, scratch.capacity() / Float.BYTES);
@@ -67,9 +77,16 @@ public final class MatrixMxeSource implements RasterWindowSource {
         long start = row * geometry.width;
         if (column != 0 || columns != geometry.width || start < nextCell)
             throw new IOException("MXE requires row order or a seekable cache: " + path);
-        while (nextCell < start) { sample(); nextCell++; }
+        while (nextCell < start) {
+            if ((nextCell & 8191L) == 0L) cancel.check("MXE read");
+            sample();
+            nextCell++;
+        }
         int cells = Math.multiplyExact(rows, columns);
-        for (int i = 0; i < cells; i++) put(sample(), values, valid, i);
+        for (int i = 0; i < cells; i++) {
+            if ((i & 8191) == 0) cancel.check("MXE read");
+            put(sample(), values, valid, i);
+        }
         nextCell += cells;
         if (nextCell == geometry.width * geometry.height && input.read() != -1)
             throw new IOException("Unexpected MXE trailing data: " + path);
@@ -102,6 +119,7 @@ public final class MatrixMxeSource implements RasterWindowSource {
                 try (FileChannel file = FileChannel.open(pending, StandardOpenOption.WRITE)) {
                     scratch.clear();
                     for (long i = 0; i < cells; i++) {
+                        if ((i & 8191L) == 0L) cancel.check("MXE spill cache");
                         scratch.putFloat(sample());
                         if (!scratch.hasRemaining()) flush(file);
                     }

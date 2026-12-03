@@ -34,7 +34,10 @@ public final class BackendTraining extends Runner {
         params.setSelections();
         BackendTraining runner = new BackendTraining(params);
         try { runner.start(); }
-        finally { runner.end(); }
+        finally {
+            if (runner.parallelRunner != null) runner.parallelRunner.close();
+            runner.end();
+        }
         if (runner.failed || Utils.interrupt) throw new IOException("Training did not finish successfully");
         Files.createFile(Paths.get(params.getOutputdirectory()).resolve(COMPLETION_FILE));
     }

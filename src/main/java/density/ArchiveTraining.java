@@ -60,7 +60,7 @@ public final class ArchiveTraining extends Runner {
         return record("groups", groups, "members", observations,
             "jackknifeApplicable", params.layers.length > 1,
             "singleVariableResponseApplicable", is("linear") || is("quadratic") || is("threshold") || is("hinge"),
-            "rasterPictures", is("pictures") && !gridsFromFile());
+            "rasterPictures", is("outputGrids") && is("pictures") && !gridsFromFile());
     }
 
     private static String decimal(boolean initialized, double value) {

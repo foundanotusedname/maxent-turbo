@@ -21,8 +21,19 @@ public final class FilesEx {
         return out.toString();
     }
     public static String sha256(Path path) throws IOException {
+        return sha256(path, null);
+    }
+
+    public static String sha256(Path path, CancellationMonitor cancel) throws IOException {
         MessageDigest hash=digest(); byte[] buffer=new byte[65536];
-        try(InputStream in=Files.newInputStream(path)) { int n; while((n=in.read(buffer))!=-1) hash.update(buffer,0,n); }
+        int chunks=0;
+        try(InputStream in=Files.newInputStream(path)) {
+            int n;
+            while((n=in.read(buffer))!=-1) {
+                hash.update(buffer,0,n);
+                if(cancel!=null && (++chunks & 15)==0) cancel.check("Input audit");
+            }
+        }
         return hex(hash.digest());
     }
     public static String sha256(byte[] bytes) { return hex(digest().digest(bytes)); }

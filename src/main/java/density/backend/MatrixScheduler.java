@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 /** At most one planned batch is active. Output tasks own separate files within a batch. */
 final class MatrixScheduler implements AutoCloseable {
@@ -15,30 +16,89 @@ final class MatrixScheduler implements AutoCloseable {
     private final ForkJoinPool prediction;
     private final ExecutorService output;
     private final int predictionThreads;
+    private final CancellationMonitor cancel;
     private final List<GeoTiffWriter.BlockEncoder> allocatedEncoders =
             Collections.synchronizedList(new ArrayList<GeoTiffWriter.BlockEncoder>());
     private final ThreadLocal<Map<GeoTiffWriter.Layout,GeoTiffWriter.BlockEncoder>> encoders =
             ThreadLocal.withInitial(IdentityHashMap::new);
 
     MatrixScheduler(int parallelism) {
-        int writerThreads = parallelism == 1 ? 0 : Math.max(1, parallelism / 4);
-        predictionThreads = parallelism - writerThreads;
-        prediction = predictionThreads == 1 ? null : new ForkJoinPool(predictionThreads);
-        output = writerThreads == 0 ? null : Executors.newFixedThreadPool(writerThreads);
+        this(parallelism, CancellationMonitor.none());
+    }
+
+    MatrixScheduler(int parallelism, CancellationMonitor cancel) {
+        this.cancel = cancel != null ? cancel : CancellationMonitor.none();
+        if (parallelism <= 1) {
+            predictionThreads = 1;
+            prediction = null;
+            output = null;
+        } else {
+            int writerThreads = Math.min(4, Math.max(2, parallelism / 2));
+            predictionThreads = parallelism;
+            prediction = new ForkJoinPool(predictionThreads);
+            output = Executors.newFixedThreadPool(writerThreads);
+        }
     }
 
     int rowTasks(int models) { return Math.max(1, predictionThreads / models); }
 
     <T> List<T> inputs(List<Callable<T>> tasks) throws IOException, InterruptedException {
-        List<T> results = new ArrayList<T>(tasks.size());
+        return inputs(tasks, null);
+    }
+
+    private static final class IndexedItem<T> {
+        final int index;
+        final T value;
+        IndexedItem(int index, T value) { this.index = index; this.value = value; }
+    }
+
+    @SuppressWarnings("unchecked")
+    <T> List<T> inputs(List<Callable<T>> tasks, Consumer<T> onComplete) throws IOException, InterruptedException {
+        cancel.check("Matrix input");
+        if (tasks.isEmpty()) return new ArrayList<T>(0);
         if (prediction == null || tasks.size() == 1) {
+            List<T> results = new ArrayList<T>(tasks.size());
             for (Callable<T> task : tasks) {
-                try { results.add(task.call()); }
+                cancel.check("Matrix input");
+                T item;
+                try { item = task.call(); }
                 catch (Exception failure) { throw propagate(failure); }
+                results.add(item);
+                if (onComplete != null) onComplete.accept(item);
             }
-        } else {
-            for (Future<T> task : prediction.invokeAll(tasks)) results.add(result(task));
+            return results;
         }
+        CompletionService<IndexedItem<T>> complete = new ExecutorCompletionService<IndexedItem<T>>(prediction);
+        List<Future<IndexedItem<T>>> submitted = new ArrayList<Future<IndexedItem<T>>>(tasks.size());
+        for (int i = 0; i < tasks.size(); i++) {
+            final int index = i;
+            final Callable<T> task = tasks.get(i);
+            submitted.add(complete.submit(() -> {
+                cancel.check("Matrix input");
+                return new IndexedItem<T>(index, task.call());
+            }));
+        }
+        Object[] ordered = new Object[tasks.size()];
+        boolean completedAll = false;
+        try {
+            int done = 0;
+            while (done < tasks.size()) {
+                cancel.check("Matrix input");
+                Future<IndexedItem<T>> ready = complete.poll(CancellationMonitor.POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
+                if (ready == null) continue;
+                IndexedItem<T> item = result(ready);
+                ordered[item.index] = item.value;
+                done++;
+                if (onComplete != null) onComplete.accept(item.value);
+            }
+            completedAll = true;
+        } finally {
+            if (!completedAll) {
+                for (Future<IndexedItem<T>> f : submitted) f.cancel(true);
+            }
+        }
+        List<T> results = new ArrayList<T>(tasks.size());
+        for (Object item : ordered) results.add((T) item);
         return results;
     }
 
@@ -52,20 +112,76 @@ final class MatrixScheduler implements AutoCloseable {
     }
 
     void process(List<Callable<WriteBlock>> batch) throws IOException, InterruptedException {
-        List<Future<?>> writes = new ArrayList<Future<?>>(batch.size());
+        awaitWrites(processAsync(batch, null));
+    }
+
+    List<Future<?>> processAsync(List<Callable<WriteBlock>> batch, List<Future<?>> previousWrites)
+            throws IOException, InterruptedException {
+        cancel.check("Matrix projection");
+        List<WriteBlock> ready = new ArrayList<WriteBlock>(batch.size());
         if (prediction == null) {
             for (Callable<WriteBlock> task : batch) {
-                WriteBlock block;
-                try { block = task.call(); }
+                cancel.check("Matrix projection");
+                try { ready.add(task.call()); }
                 catch (Exception failure) { throw propagate(failure); }
-                write(block, writes);
             }
         } else {
             CompletionService<WriteBlock> complete = new ExecutorCompletionService<WriteBlock>(prediction);
-            for (Callable<WriteBlock> task : batch) complete.submit(task);
-            for (int i = 0; i < batch.size(); i++) write(result(complete.take()), writes);
+            List<Future<WriteBlock>> submitted = new ArrayList<Future<WriteBlock>>(batch.size());
+            for (Callable<WriteBlock> task : batch) {
+                submitted.add(complete.submit(() -> {
+                    cancel.check("Matrix projection");
+                    return task.call();
+                }));
+            }
+            boolean completedAll = false;
+            try {
+                int done = 0;
+                while (done < batch.size()) {
+                    cancel.check("Matrix projection");
+                    Future<WriteBlock> finished = complete.poll(CancellationMonitor.POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
+                    if (finished == null) continue;
+                    ready.add(result(finished));
+                    done++;
+                }
+                completedAll = true;
+            } finally {
+                if (!completedAll) {
+                    for (Future<WriteBlock> f : submitted) f.cancel(true);
+                }
+            }
         }
+        awaitWrites(previousWrites);
+        cancel.check("Matrix projection");
+        List<Future<?>> writes = new ArrayList<Future<?>>(ready.size());
+        for (WriteBlock block : ready) write(block, writes);
+        return writes;
+    }
+
+    void awaitWrites(List<Future<?>> writes) throws IOException, InterruptedException {
+        if (writes == null || writes.isEmpty()) return;
         for (Future<?> write : writes) result(write);
+    }
+
+    void drainWritesQuietly(List<Future<?>> writes) {
+        if (writes == null || writes.isEmpty()) return;
+        boolean interrupted = Thread.interrupted();
+        try {
+            for (Future<?> write : writes) {
+                while (true) {
+                    try {
+                        write.get();
+                        break;
+                    } catch (InterruptedException ignored) {
+                        interrupted = true;
+                    } catch (ExecutionException | CancellationException ignored) {
+                        break;
+                    }
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     private void write(WriteBlock block, List<Future<?>> writes) throws IOException {
@@ -87,15 +203,17 @@ final class MatrixScheduler implements AutoCloseable {
     }
 
     @Override public void close() {
-        stop(prediction);
-        stop(output);
+        boolean forceInterrupt = cancel.isCancelled();
+        stop(prediction, forceInterrupt);
+        stop(output, false);
         for (GeoTiffWriter.BlockEncoder encoder : allocatedEncoders) encoder.close();
         encoders.remove();
     }
 
-    private static void stop(ExecutorService executor) {
+    private static void stop(ExecutorService executor, boolean interruptNow) {
         if (executor == null) return;
-        executor.shutdown();
+        if (interruptNow) executor.shutdownNow();
+        else executor.shutdown();
         boolean interrupted = Thread.interrupted();
         try {
             while (!executor.isTerminated()) {

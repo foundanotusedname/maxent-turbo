@@ -10,6 +10,7 @@ maxent_train(
   output_directory = NULL,
   options = list(),
   progress_snapshots = NULL,
+  skip_input_audit = NULL,
   client = NULL,
   request = NULL,
   archive = TRUE
@@ -30,6 +31,10 @@ SWD CSV, or an in-memory background SWD \code{data.frame}.}
 
 \item{progress_snapshots}{Whether to write periodic training snapshots in
 the current attempt directory. \code{NULL} uses the backend default.}
+
+\item{skip_input_audit}{Optional logical; if \code{TRUE}, skips full SHA-256
+content hashing of training environmental rasters and uses fast metadata
+checks instead. \code{NULL} uses the backend default (\code{FALSE}).}
 
 \item{client}{Optional \code{\link[=maxent_client]{maxent_client()}} configuration.}
 

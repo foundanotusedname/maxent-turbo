@@ -2,17 +2,19 @@ package density.backend;
 
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /** Reports durable output windows. Throughput counts logical pixels once per model. */
 final class MatrixProgress {
     private final Consumer<Map<String,Object>> listener;
+    private final boolean stageEvents = Boolean.getBoolean("density.backend.stageEvents");
     private final int models;
     private final long total;
     private final double totalPixels;
     private long before, sceneStarted, computeStarted;
-    private double pixelsBefore, reusedPixels;
+    private double pixelsBefore, reusedPixels, completedComputePixels, completedComputeSeconds;
 
     MatrixProgress(MatrixRequest config, Consumer<Map<String,Object>> listener) {
         this.listener = listener;
@@ -31,6 +33,37 @@ final class MatrixProgress {
 
     void startScenario() { sceneStarted = System.nanoTime(); }
 
+    void log(String message) {
+        if (stageEvents && message != null) listener.accept(JobStore.map("event", "log", "message", message));
+    }
+
+    void startAudit(String scenarioId, int totalLayers) {
+        if (!stageEvents || totalLayers <= 0) return;
+        log("Auditing " + totalLayers + " source rasters for scenario [" + scenarioId + "]...");
+        Map<String,Object> event = JobStore.map("event", "progress", "scope", "stage", "phase", "audit",
+                "scenario", scenarioId, "completed", 0, "total", totalLayers, "percent", 0.0,
+                "message", "Auditing raster inputs [" + scenarioId + "] (0/" + totalLayers + ")");
+        listener.accept(event);
+    }
+
+    void auditLayer(String scenarioId, int done, int totalLayers, long auditStartNanos, SharedScenarioSource.Seal seal) {
+        if (!stageEvents || totalLayers <= 0) return;
+        double elapsed = Math.max(1e-6, (System.nanoTime() - auditStartNanos) / 1e9);
+        Long eta = done >= totalLayers ? Long.valueOf(0L)
+                : (elapsed >= 0.3 && done > 0 ? Long.valueOf((long) Math.ceil((totalLayers - done) * elapsed / done)) : null);
+        Map<String,Object> event = JobStore.map("event", "progress", "scope", "stage", "phase", "audit",
+                "scenario", scenarioId, "completed", done, "total", totalLayers,
+                "percent", 100.0 * done / totalLayers,
+                "message", "Auditing raster inputs [" + scenarioId + "] (" + done + "/" + totalLayers + ")");
+        if (eta != null) event.put("eta_seconds", eta);
+        listener.accept(event);
+        if (seal != null) {
+            log(String.format(Locale.ROOT, "Audited [%s] %s (%s, %.1f MiB)",
+                    scenarioId, seal.layer.path.getFileName(),
+                    seal.reused ? "reused seal" : "hashed", seal.auditBytes / 1048576.0));
+        }
+    }
+
     void startCompute(MatrixRequest.Scenario scenario, long reused) {
         computeStarted = System.nanoTime();
         reusedPixels = pixels(scenario.layouts[0], reused);
@@ -40,7 +73,11 @@ final class MatrixProgress {
     void commit(MatrixRequest.Scenario scenario, long strips) {
         long completed = before + strips;
         double pixels = pixels(scenario.layouts[0], strips);
-        double rate = (pixels - reusedPixels) * models / Math.max(1e-9, secondsSince(computeStarted));
+        double scenarioPixels = Math.max(0.0, pixels - reusedPixels);
+        double scenarioSeconds = secondsSince(computeStarted);
+        double totalWorkPixels = completedComputePixels + scenarioPixels;
+        double totalWorkSeconds = Math.max(1e-6, completedComputeSeconds + scenarioSeconds);
+        double rate = totalWorkPixels > 0 ? totalWorkPixels * models / totalWorkSeconds : 0.0;
         Long eta = null;
         if (completed == total) eta = 0L;
         else if (rate > 0) eta = (long) Math.ceil(Math.max(0, totalPixels - pixelsBefore - pixels) * models / rate);
@@ -50,8 +87,11 @@ final class MatrixProgress {
 
     void completeScenario(MatrixRequest.Scenario scenario) {
         GeoTiffWriter.Layout layout = scenario.layouts[0];
+        double scenarioTotalPixels = pixels(layout, layout.blockCount);
+        completedComputePixels += Math.max(0.0, scenarioTotalPixels - reusedPixels);
+        if (computeStarted != 0) completedComputeSeconds += secondsSince(computeStarted);
         before += layout.blockCount;
-        pixelsBefore += pixels(layout, layout.blockCount);
+        pixelsBefore += scenarioTotalPixels;
         listener.accept(JobStore.map("event", "scenario_complete", "scenario", scenario.id,
                 "elapsed_seconds", secondsSince(sceneStarted)));
     }
