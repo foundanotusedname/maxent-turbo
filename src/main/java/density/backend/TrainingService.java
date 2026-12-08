@@ -63,7 +63,7 @@ public final class TrainingService {
         Map<String,Object> options=validateOptions(requested);
         int threads = options.get("threads") instanceof Number ? Math.max(1, ((Number) options.get("threads")).intValue()) : 1;
         if (archive) {
-            for (String diagnostic : Arrays.asList("responsecurves", "jackknife", "plots", "writeplotdata")) options.put(diagnostic, true);
+            for (String diagnostic : Arrays.asList("responsecurves", "jackknife", "plots", "writeplotdata")) options.putIfAbsent(diagnostic, true);
             options.putIfAbsent("pictures", false);
             options.put("perspeciesresults", false);
         } else {

@@ -108,10 +108,18 @@ public final class DesktopFrame extends JFrame {
     private boolean cancelRequested;
     private boolean forceKillMode;
     private Timer cancelEscalationTimer;
+    private final EtaTracker etaTracker = new EtaTracker();
+    private final Timer etaCountdownTimer;
 
     public DesktopFrame(DesktopJobs jobs) {
         super(DesktopMain.title(), startupDisplay());
         this.jobs = jobs;
+        this.etaCountdownTimer = new Timer(1000, event -> {
+            if (!busy) return;
+            Long remaining = etaTracker.tick(System.nanoTime());
+            if (remaining != null) eta.setText(formatDuration(remaining));
+        });
+        this.etaCountdownTimer.setRepeats(true);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         fitToDisplay();
         species.setDetailWidth(85, 115, SwingConstants.TRAILING);
@@ -380,8 +388,8 @@ public final class DesktopFrame extends JFrame {
         setBusy(true);
         String title = action.title();
         status.setText(text("Preparing ", "正在准备") + title.toLowerCase(Locale.ROOT));
-        eta.setText("—");
-        setProgress(null, false, null);
+        resetEta();
+        setProgress(null, false, null, null);
         appendLog(title + text(" started.", "已开始。"));
         new SwingWorker<Map<String,Object>,Map<String,Object>>() {
             @Override protected Map<String,Object> doInBackground() throws Exception {
@@ -424,28 +432,33 @@ public final class DesktopFrame extends JFrame {
                 break;
             case "stage":
                 status.setText(String.valueOf(event.get("message")));
-                eta.setText("—");
-                setProgress(null, false, null);
+                resetEta();
+                setProgress(null, false, null, null);
                 break;
             case "task_start":
                 status.setText(text("Starting projection pipeline...", "正在启动投影流水线..."));
-                eta.setText("—");
-                setProgress(0, false, null);
+                resetEta();
+                setProgress(0, false, null, "projection");
                 break;
             case "progress":
                 boolean stage = "stage".equals(event.get("scope"));
                 String label;
+                String etaKey;
                 if ("audit".equals(event.get("phase")) && event.get("completed") != null && event.get("total") != null) {
                     label = text("Auditing source rasters: [", "正在审计环境栅格：[") + event.get("scenario") + "] ("
                             + event.get("completed") + "/" + event.get("total") + ")";
+                    etaKey = "audit:" + event.get("scenario");
                 } else if (stage) {
-                    label = localizeStageMessage(String.valueOf(event.get("message")));
+                    String rawMsg = String.valueOf(event.get("message"));
+                    label = localizeStageMessage(rawMsg);
+                    etaKey = stageEtaKey(rawMsg);
                 } else {
                     label = text("Writing scenario rasters: [", "正在写入情景栅格：[") + event.get("scenario") + "]";
+                    etaKey = "projection";
                 }
                 status.setText(label.length() > 58 ? label.substring(0, 56) + "…" : label);
                 status.setToolTipText(label);
-                setProgress((Number) event.get("percent"), stage, (Number) event.get("eta_seconds"));
+                setProgress((Number) event.get("percent"), stage, (Number) event.get("eta_seconds"), etaKey);
                 break;
             case "scenario_complete":
                 String sceneId = String.valueOf(event.get("scenario"));
@@ -483,8 +496,8 @@ public final class DesktopFrame extends JFrame {
         openOutput.setEnabled(folder != null);
         String completed = action.title() + text(" complete", "已完成");
         status.setText(completed);
-        setProgress(100, false, null);
-        eta.setText("—");
+        setProgress(100, false, null, null);
+        resetEta();
         appendLog(completed + (folder == null ? text(".", "。") : text(": ", "：") + folder));
         for (Object artifact : DesktopJobs.items(result.get("artifacts"))) {
             Object path = DesktopJobs.object(artifact).get("path");
@@ -492,20 +505,102 @@ public final class DesktopFrame extends JFrame {
         }
     }
 
-    private void setProgress(Number percent, boolean stage, Number etaSeconds) {
-        if (etaSeconds != null) {
-            long seconds = Math.max(0, etaSeconds.longValue());
-            eta.setText(String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
-        } else if (percent == null) {
-            eta.setText("—");
-        }
-        progress.setIndeterminate(percent == null);
+    private void resetEta() {
+        etaCountdownTimer.stop();
+        etaTracker.reset();
+        eta.setText("—");
+    }
+
+    private static String stageEtaKey(String raw) {
+        if (raw == null) return "stage";
+        if (raw.startsWith("Auditing training inputs")) return "stage:audit-training";
+        if (raw.startsWith("Archiving models")) return "stage:archive";
+        if (raw.startsWith("Verifying core model files")) return "stage:verify";
+        return "stage:train";
+    }
+
+    private static String formatDuration(long seconds) {
+        long clamped = Math.max(0L, seconds);
+        return String.format(Locale.ROOT, "%02d:%02d:%02d", clamped / 3600, clamped / 60 % 60, clamped % 60);
+    }
+
+    private void setProgress(Number percent, boolean stage, Number etaSeconds, String etaKey) {
         if (percent == null) {
+            resetEta();
+            progress.setIndeterminate(true);
             progress.setString(text("In progress", "进行中"));
             return;
         }
+        Long displayEta = etaTracker.update(etaKey, etaSeconds == null ? null : etaSeconds.doubleValue(), System.nanoTime());
+        if (displayEta != null) {
+            eta.setText(formatDuration(displayEta));
+            if (busy && displayEta > 0L) {
+                if (!etaCountdownTimer.isRunning()) etaCountdownTimer.start();
+            } else {
+                etaCountdownTimer.stop();
+            }
+        } else {
+            etaCountdownTimer.stop();
+            eta.setText("—");
+        }
+        progress.setIndeterminate(false);
         progress.setValue((int) Math.round(percent.doubleValue() * 10));
         progress.setString(String.format(Locale.ROOT, "%s%.1f%%", stage ? text("Stage ", "当前阶段 ") : "", percent.doubleValue()));
+    }
+
+    static final class EtaTracker {
+        private static final double ALPHA = 0.30;
+        private static final long STALE_COUNTDOWN_NANOS = 15_000_000_000L;
+        private String stageKey;
+        private Double smoothedSeconds;
+        private long lastBackendNanos;
+        private long lastTickNanos;
+
+        void reset() {
+            stageKey = null;
+            smoothedSeconds = null;
+            lastBackendNanos = 0L;
+            lastTickNanos = 0L;
+        }
+
+        Long update(String key, Double rawSeconds, long nowNanos) {
+            if (key != null && !key.equals(stageKey)) {
+                reset();
+                stageKey = key;
+            }
+            if (rawSeconds == null || !Double.isFinite(rawSeconds)) {
+                return smoothedSeconds == null ? null : Math.max(0L, (long) Math.ceil(smoothedSeconds));
+            }
+            double clamped = Math.max(0.0, rawSeconds);
+            if (clamped <= 0.0) {
+                smoothedSeconds = 0.0;
+                lastBackendNanos = nowNanos;
+                lastTickNanos = nowNanos;
+                return 0L;
+            }
+            if (smoothedSeconds == null) {
+                smoothedSeconds = clamped;
+            } else {
+                double elapsed = lastTickNanos > 0L ? Math.max(0.0, (nowNanos - lastTickNanos) / 1e9) : 0.0;
+                double projected = Math.max(0.0, smoothedSeconds - elapsed);
+                smoothedSeconds = projected + ALPHA * (clamped - projected);
+            }
+            lastBackendNanos = nowNanos;
+            lastTickNanos = nowNanos;
+            return Math.max(1L, (long) Math.ceil(smoothedSeconds));
+        }
+
+        Long tick(long nowNanos) {
+            if (smoothedSeconds == null || smoothedSeconds <= 0.0) return null;
+            if (lastBackendNanos > 0L && nowNanos - lastBackendNanos > STALE_COUNTDOWN_NANOS) {
+                lastTickNanos = nowNanos;
+                return Math.max(1L, (long) Math.ceil(smoothedSeconds));
+            }
+            double dt = lastTickNanos > 0L ? Math.max(0.0, (nowNanos - lastTickNanos) / 1e9) : 1.0;
+            lastTickNanos = nowNanos;
+            smoothedSeconds = Math.max(1.0, smoothedSeconds - dt);
+            return (long) Math.ceil(smoothedSeconds);
+        }
     }
 
     private static void appendMiB(StringBuilder report, Map<String,Object> result, String key, String label) {
@@ -519,7 +614,7 @@ public final class DesktopFrame extends JFrame {
         progress.setIndeterminate(false);
         progress.setValue(0);
         progress.setString("—");
-        eta.setText("—");
+        resetEta();
     }
 
     private void setBusy(boolean running) {
@@ -530,6 +625,7 @@ public final class DesktopFrame extends JFrame {
         resume.setEnabled(!running);
         cancel.setEnabled(running);
         if (!running) {
+            etaCountdownTimer.stop();
             stopCancelEscalation();
             cancelRequested = false;
             forceKillMode = false;

@@ -12,7 +12,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 RELEASE = f"maxent-turbo-cli-v{VERSION}"
 MAIN_CLASS = "density.backend.BackendCli"
 MANIFEST = "MANIFEST.sha256"

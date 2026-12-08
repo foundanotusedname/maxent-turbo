@@ -53,6 +53,30 @@ public class FeaturedSpace {
     Params params;
 
     Feature biasDiv = null, biasDist = null;
+    boolean biasIsConstOne = true;
+    double[] biasVals = null;
+    java.util.concurrent.ForkJoinPool intraPool = null;
+    int intraThreads = 1;
+
+    void setIntraParallelPool(java.util.concurrent.ForkJoinPool pool, int threads) {
+	this.intraPool = (pool != null && threads > 1) ? pool : null;
+	this.intraThreads = this.intraPool != null ? threads : 1;
+    }
+
+    /** Releases large optimization-only buffers once training, AUC, weights, and contributions are finalized. */
+    void releaseOptimizationBuffers() {
+	featureGenerators = new FeatureGenerator[0];
+	numFeatureGenerators = 0;
+	linearPredictor = null;
+	for (int i = 0; i < numFeatures; i++) {
+	    Feature f = features[i];
+	    if (f instanceof CachedScaledFeature) {
+		((CachedScaledFeature) f).vals = null;
+	    } else if (f instanceof CachedFeature) {
+		((CachedFeature) f).vals = null;
+	    }
+	}
+    }
     double entropy = -1.0;
 
     //    NumberFormat nf = NumberFormat.getNumberInstance();
@@ -351,13 +375,23 @@ public class FeaturedSpace {
 
     void setBiasDist(Feature biasDistInit) {
 	biasDist = (biasDistInit==null) ? new ConstFeature(1.0, numPoints) : scaledBiasDist(biasDistInit);
-	for (int i=0; i<numPoints; i++)
-	    if (biasDist.eval(i) <= 0) {
+	boolean constOne = (biasDistInit == null);
+	double[] cachedBias = constOne ? null : new double[numPoints];
+	for (int i=0; i<numPoints; i++) {
+	    double bv = biasDist.eval(i);
+	    if (bv <= 0) {
 		//		System.out.println(i + " " + biasDist.eval(i) + " " + biasDist);
 		Utils.warn2("Bias has zero or negative values, ignoring bias grid", "ignorebias");
 		biasDist = new ConstFeature(1.0, numPoints);
+		constOne = true;
+		cachedBias = null;
 		//		break;
+	    } else if (!constOne) {
+		cachedBias[i] = bv;
 	    }
+	}
+	biasIsConstOne = constOne;
+	biasVals = cachedBias;
 	setDensity();
     }
     void setBiasDiv(Feature biasDivInit) {
@@ -656,17 +690,55 @@ public class FeaturedSpace {
     void increaseLambda(Feature h, double alpha, Feature[] updateFeatures) {
 	if (alpha==0) return;
 	h.increaseLambda(alpha);
-	for (int i=0; i<numPoints; i++) {
-	    linearPredictor[i] += alpha * h.eval(i);
-	    if (i==0 || (linearPredictor[i]>linearPredictorNormalizer))
-		linearPredictorNormalizer=linearPredictor[i];
+	final double[] lp = linearPredictor;
+	final int n = numPoints;
+	double norm = linearPredictorNormalizer;
+	if (h instanceof HingeFeature && ((HingeFeature) h).cachedSourceVals != null) {
+	    HingeFeature hf = (HingeFeature) h;
+	    final double[] vals = hf.cachedSourceVals;
+	    final double min = hf.min, range = hf.range;
+	    for (int i = 0; i < n; i++) {
+		double d = vals[i];
+		double v = lp[i];
+		if (d > min) {
+		    v += alpha * ((d - min) / range);
+		    lp[i] = v;
+		}
+		if (i == 0 || v > norm) norm = v;
+	    }
+	} else if (h instanceof ThresholdFeature && ((ThresholdFeature) h).cachedSourceVals != null) {
+	    ThresholdFeature tf = (ThresholdFeature) h;
+	    final double[] vals = tf.cachedSourceVals;
+	    final double threshold = tf.threshold;
+	    for (int i = 0; i < n; i++) {
+		double v = lp[i];
+		if (vals[i] > threshold) {
+		    v += alpha;
+		    lp[i] = v;
+		}
+		if (i == 0 || v > norm) norm = v;
+	    }
+	} else if (h instanceof CachedFeature) {
+	    final double[] vals = ((CachedFeature) h).vals;
+	    for (int i = 0; i < n; i++) {
+		double v = lp[i] + alpha * vals[i];
+		lp[i] = v;
+		if (i == 0 || v > norm) norm = v;
+	    }
+	} else {
+	    for (int i = 0; i < n; i++) {
+		double v = lp[i] + alpha * h.eval(i);
+		lp[i] = v;
+		if (i == 0 || v > norm) norm = v;
+	    }
 	}
+	linearPredictorNormalizer = norm;
 	setDensity(updateFeatures);
     }
 
     double getDensity(int i) { 
-	if (biasIsBayesianPrior)
-	    return biasDist.eval(i) * density[i];
+	if (biasIsBayesianPrior && !biasIsConstOne)
+	    return biasVals[i] * density[i];
 	return density[i]; 
     }
 
@@ -679,27 +751,86 @@ public class FeaturedSpace {
     }
 
     double bNumPoints() { // number of points, factoring in bias
+	if (biasIsConstOne) return (double) numPoints;
 	double np=0;
 	for (int i=0; i<numPoints; i++)
-	    np += biasDist.eval(i);
+	    np += biasVals[i];
 	return np;
     }
 
     void setDensity(Feature[] toUpdate) {
-	double[] sum = new double[toUpdate.length];
-	Arrays.fill(sum, 0.0);
-	densityNormalizer=0.0;
-	for (int i=0; i<numPoints; i++) {
-	    double ddensity = biasDist.eval(i)*Math.exp(linearPredictor[i] - linearPredictorNormalizer);
-	    density[i] = ddensity;
-	    for (int j=0; j<toUpdate.length; j++)
-		sum[j] += ddensity * toUpdate[j].eval(i);
-	    densityNormalizer += ddensity;
+	final int n = numPoints;
+	final double[] lp = linearPredictor;
+	final double[] dens = density;
+	final double lpNorm = linearPredictorNormalizer;
+	double norm = 0.0;
+	if (biasIsConstOne) {
+	    for (int i = 0; i < n; i++) {
+		double d = Math.exp(lp[i] - lpNorm);
+		dens[i] = d;
+		norm += d;
+	    }
+	} else {
+	    final double[] b = biasVals;
+	    for (int i = 0; i < n; i++) {
+		double d = b[i] * Math.exp(lp[i] - lpNorm);
+		dens[i] = d;
+		norm += d;
+	    }
 	}
-	for (int j=0; j<toUpdate.length; j++)
-	    toUpdate[j].expectation = sum[j] / densityNormalizer;
-	for (int j=0; j<numFeatureGenerators; j++)
-	    featureGenerators[j].updateFeatureExpectations(this);
+	densityNormalizer = norm;
+	for (int j = 0; j < toUpdate.length; j++) {
+	    Feature f = toUpdate[j];
+	    double s = 0.0;
+	    if (f instanceof CachedFeature) {
+		final double[] vals = ((CachedFeature) f).vals;
+		for (int i = 0; i < n; i++) s += dens[i] * vals[i];
+	    } else if (f instanceof HingeFeature && ((HingeFeature) f).cachedSourceVals != null) {
+		HingeFeature hf = (HingeFeature) f;
+		final double[] vals = hf.cachedSourceVals;
+		final double min = hf.min, range = hf.range;
+		for (int i = 0; i < n; i++) {
+		    double d = vals[i];
+		    if (d > min) s += dens[i] * ((d - min) / range);
+		}
+	    } else {
+		for (int i = 0; i < n; i++) s += dens[i] * f.eval(i);
+	    }
+	    f.expectation = s / norm;
+	}
+	if (intraPool != null && numFeatureGenerators >= 4) {
+	    final int chunks = Math.min(numFeatureGenerators, intraThreads);
+	    final FeaturedSpace self = this;
+	    final java.util.List<java.util.concurrent.Callable<Void>> tasks =
+		new java.util.ArrayList<java.util.concurrent.Callable<Void>>(chunks);
+	    for (int c = 0; c < chunks; c++) {
+		final int from = numFeatureGenerators * c / chunks;
+		final int to = numFeatureGenerators * (c + 1) / chunks;
+		tasks.add(new java.util.concurrent.Callable<Void>() {
+		    public Void call() {
+			for (int j = from; j < to; j++)
+			    featureGenerators[j].updateFeatureExpectations(self);
+			return null;
+		    }
+		});
+	    }
+	    java.util.List<java.util.concurrent.Future<Void>> futures = intraPool.invokeAll(tasks);
+	    for (int c = 0; c < chunks; c++) {
+		try {
+		    futures.get(c).get();
+		} catch (InterruptedException ie) {
+		    Thread.currentThread().interrupt();
+		    return;
+		} catch (java.util.concurrent.ExecutionException ee) {
+		    Throwable cause = ee.getCause();
+		    if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+		    throw new RuntimeException(cause);
+		}
+	    }
+	} else {
+	    for (int j=0; j<numFeatureGenerators; j++)
+		featureGenerators[j].updateFeatureExpectations(this);
+	}
     }
 
     void setDensityNormalizer(DoubleIterator d) {

@@ -37,6 +37,7 @@ class HingeFeatureGenerator extends SortedFeatureGenerator {
 	super(samples_init, feature_init);
 	thrFirst = 0;
 	thrLast  = numThr;
+	initReverseIndex();
     }
 
     public void setSampleExpectations(FeaturedSpace X) {
@@ -86,24 +87,48 @@ class HingeFeatureGenerator extends SortedFeatureGenerator {
 	
     public void updateFeatureExpectations(FeaturedSpace X) {
 	double sum = 0.0, wsum = 0.0;
-	for (int i=numVals-1; i>=0; i--) {
-	    if (isPoint(sortedVals[i])) {
-		sum += cachedFeature.eval(sortedVals[i])*X.getDensity(sortedVals[i]);
-		wsum += X.getDensity(sortedVals[i]);
+	final double norm = X.densityNormalizer;
+	final double maxV = maxVal;
+	final int[] rIdx = revPointIdx;
+	final double[] rVal = revPointVal;
+	final int[] stops = thrPointStop;
+	final double[] thresholds = thr;
+	final double[] fExp = featureExpectations;
+	int p = 0;
+	if (!X.biasIsBayesianPrior || X.biasIsConstOne) {
+	    final double[] dens = X.density;
+	    for (int t = thrLast - 1; t >= thrFirst; t--) {
+		int stop = stops[t];
+		for (; p < stop; p++) {
+		    double d = dens[rIdx[p]];
+		    sum += rVal[p] * d;
+		    wsum += d;
+		}
+		double th = thresholds[t];
+		fExp[t] = (sum - th * wsum) / norm / (maxV - th);
 	    }
-	    int iThr = valToThr[i];
-	    if (iThr>=thrFirst && iThr<thrLast)
-		featureExpectations[iThr] = 
-		    (sum - thr[iThr]*wsum)/X.densityNormalizer/(maxVal - thr[iThr]);
+	} else {
+	    for (int t = thrLast - 1; t >= thrFirst; t--) {
+		int stop = stops[t];
+		for (; p < stop; p++) {
+		    double d = X.getDensity(rIdx[p]);
+		    sum += rVal[p] * d;
+		    wsum += d;
+		}
+		double th = thresholds[t];
+		fExp[t] = (sum - th * wsum) / norm / (maxV - th);
+	    }
 	}
-	for (int i=thrFirst; i<thrLast; i++)
-	    if (features[i] != null)
-		features[i].expectation = featureExpectations[i];
+	for (int k = 0; k < exportedCount; k++) {
+	    int idx = exportedIndices[k];
+	    features[idx].expectation = fExp[idx];
+	}
     }
 	
     double featureEval(int thrIndex, int i) {
 	double threshold = thr[thrIndex];
-	return (feature.eval(i)>threshold) ? (feature.eval(i)-threshold)/(maxVal-threshold) : 0.0;
+	double v = baseVals[i];
+	return (v>threshold) ? (v-threshold)/(maxVal-threshold) : 0.0;
     }
 
     double featureEval(int thrIndex, Sample s) {
@@ -113,10 +138,11 @@ class HingeFeatureGenerator extends SortedFeatureGenerator {
 
     public Feature exportFeature(int thrIndex) {
 	if (features[thrIndex] == null) {
-	    Feature f = new HingeFeature(feature, thr[thrIndex], maxVal, feature.name) {
+	    Feature f = new HingeFeature(feature, thr[thrIndex], maxVal, feature.name, baseVals) {
 		    boolean isGenerated() { return true; }
 		};
 	    features[thrIndex] = f;
+	    recordExported(thrIndex);
 	    f.sampleExpectation = getSampleExpectation(thrIndex);
 	    f.sampleDeviation = getSampleDeviation(thrIndex);
 	    f.expectation = getExpectation(thrIndex);

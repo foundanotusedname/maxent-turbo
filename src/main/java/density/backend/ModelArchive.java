@@ -402,7 +402,10 @@ public final class ModelArchive {
         Set<String> reports = new TreeSet<String>();
         Map<String,Object> resources = new TreeMap<String,Object>();
         boolean jackknife = !Boolean.FALSE.equals(observations.get("jackknifeApplicable"));
-        boolean singleResponse = !Boolean.FALSE.equals(observations.get("singleVariableResponseApplicable"));
+        boolean responseCurves = !Boolean.FALSE.equals(observations.get("responseCurvesApplicable"));
+        boolean plots = !Boolean.FALSE.equals(observations.get("plotsApplicable"));
+        boolean writePlotData = !Boolean.FALSE.equals(observations.get("writePlotDataApplicable"));
+        boolean singleResponse = responseCurves && !Boolean.FALSE.equals(observations.get("singleVariableResponseApplicable"));
         Map<String,Object> memberObservations = observations.isEmpty() ? Collections.emptyMap() : Json.object(observations.get("members"));
         Set<String> variables = new TreeSet<String>();
         if (!files.containsKey(RESULTS)) missing.add(RESULTS);
@@ -412,20 +415,21 @@ public final class ModelArchive {
             List<?> dependencies = list(Json.object(members.get(i)).get("variables"));
             for (Object variable : dependencies) variables.add((String) variable);
             expect(files, missing, name + "_sampleAverages.csv", name + "_samplePredictions.csv", name + "_omission.csv");
-            expectPlots(files, missing, name, dependencies, singleResponse, jackknife && dependencies.size() > 1);
+            expectPlots(files, missing, name, dependencies, plots, responseCurves, writePlotData, singleResponse, jackknife && dependencies.size() > 1);
             reports.add(DIAGNOSTICS + name + ".html");
             Object observed = memberObservations.get(name);
             if (observed != null && ((Number) Json.object(observed).get("testSamples")).intValue() > 0) hasTestSamples = true;
             else if (observed != null) unavailable.add(name + ": test diagnostics (no test samples)");
-            if (jackknife && dependencies.size() > 1 && observed != null && ((Number) Json.object(observed).get("testSamples")).intValue() > 0)
+            if (plots && jackknife && dependencies.size() > 1 && observed != null && ((Number) Json.object(observed).get("testSamples")).intValue() > 0)
                 expect(files, missing, "plots/" + name + "_jacknife_test.png", "plots/" + name + "_jacknife_auc.png");
-            if (!jackknife || dependencies.size() <= 1) unavailable.add(name + ": jackknife (fewer than two variables)");
-            if (!singleResponse) unavailable.add(name + ": single-variable response (product-only settings)");
+            if (!jackknife || dependencies.size() <= 1) unavailable.add(name + ": jackknife (disabled or fewer than two variables)");
+            if (!responseCurves) unavailable.add(name + ": response curves (disabled)");
+            else if (!singleResponse) unavailable.add(name + ": single-variable response (product-only settings)");
         }
         if (names.size() > 1 || !names.contains(species)) {
             reports.add(DIAGNOSTICS + species + ".html");
-            expectPlots(files, missing, species, variables, singleResponse, jackknife && variables.size() > 1);
-            if (jackknife && variables.size() > 1 && hasTestSamples)
+            expectPlots(files, missing, species, variables, plots, responseCurves, writePlotData, singleResponse, jackknife && variables.size() > 1);
+            if (plots && jackknife && variables.size() > 1 && hasTestSamples)
                 expect(files, missing, "plots/" + species + "_jacknife_test.png", "plots/" + species + "_jacknife_auc.png");
         }
         Deque<String> upcoming = new ArrayDeque<String>(reports);
@@ -450,13 +454,20 @@ public final class ModelArchive {
     }
 
     private static void expectPlots(Map<String,Object> files, Set<String> missing, String name, Iterable<?> variables,
+                                    boolean plots, boolean responseCurves, boolean writePlotData,
                                     boolean singleResponse, boolean jackknife) {
         String prefix = "plots/" + name;
-        expect(files, missing, prefix + "_roc.png", prefix + "_omission.png");
-        if (jackknife) expect(files, missing, prefix + "_jacknife.png");
-        for (Object variable : variables) {
-            expect(files, missing, prefix + "_" + variable + ".png", prefix + "_" + variable + ".dat");
-            if (singleResponse) expect(files, missing, prefix + "_" + variable + "_only.png", prefix + "_" + variable + "_only.dat");
+        if (plots) expect(files, missing, prefix + "_roc.png", prefix + "_omission.png");
+        if (plots && jackknife) expect(files, missing, prefix + "_jacknife.png");
+        if (responseCurves) {
+            for (Object variable : variables) {
+                expect(files, missing, prefix + "_" + variable + ".png");
+                if (writePlotData) expect(files, missing, prefix + "_" + variable + ".dat");
+                if (singleResponse) {
+                    expect(files, missing, prefix + "_" + variable + "_only.png");
+                    if (writePlotData) expect(files, missing, prefix + "_" + variable + "_only.dat");
+                }
+            }
         }
     }
 

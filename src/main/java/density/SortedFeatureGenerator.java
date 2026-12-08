@@ -55,23 +55,82 @@ abstract class SortedFeatureGenerator implements FeatureGenerator {
     double[] sampleExpectation;
     double[] sampleDeviation;
     double[] featureExpectations;
+    final double[] baseVals;
+    int[] revPointIdx;
+    double[] revPointVal;
+    int[] thrPointStop;
+    int[] exportedIndices = new int[16];
+    int exportedCount = 0;
     NumberFormat nf = NumberFormat.getNumberInstance();
     
     double eval(int i) { return  ((i<0) ? feature.eval(samples[-i-1]) : feature.eval(i)); }
-    double evalCached(int i) { return  ((i<0) ? cachedFeature.eval(samples[-i-1]) : cachedFeature.eval(i)); }
+    double evalCached(int i) { return  ((i<0) ? cachedFeature.eval(samples[-i-1]) : baseVals[i]); }
     boolean isSample(int i) { return (i<0); }
     Sample getSample(int i) { return samples[-i-1]; }
     boolean isPoint(int i) { return (i>=0); }
-    
-    // according to the feature value
-    class SampleAndPointComparator implements java.util.Comparator {
-	public int compare(Object o1, Object o2) {
-	    double f1 = evalCached(((Integer) o1).intValue());
-	    double f2 = evalCached(((Integer) o2).intValue());
-	    if (f1<f2) return -1;
-	    if (f1>f2) return  1;
-	    return 0;
+
+    /** Stable bottom-up merge sort on primitive indices, preserving exact TimSort tie order. */
+    private static void stableSortByKey(int[] idx, double[] keys, int[] idxTmp, double[] keyTmp, int len) {
+	for (int width = 1; width < len; width <<= 1) {
+	    for (int left = 0; left < len; left += (width << 1)) {
+		int mid = Math.min(left + width, len);
+		int right = Math.min(left + (width << 1), len);
+		int i = left, j = mid, k = left;
+		while (i < mid && j < right) {
+		    // Matches SampleAndPointComparator: compare(left, right) > 0 iff keys[i] > keys[j].
+		    if (keys[i] > keys[j]) {
+			idxTmp[k] = idx[j];
+			keyTmp[k] = keys[j];
+			j++;
+		    } else {
+			idxTmp[k] = idx[i];
+			keyTmp[k] = keys[i];
+			i++;
+		    }
+		    k++;
+		}
+		while (i < mid) {
+		    idxTmp[k] = idx[i];
+		    keyTmp[k] = keys[i];
+		    i++;
+		    k++;
+		}
+		while (j < right) {
+		    idxTmp[k] = idx[j];
+		    keyTmp[k] = keys[j];
+		    j++;
+		    k++;
+		}
+	    }
+	    System.arraycopy(idxTmp, 0, idx, 0, len);
+	    System.arraycopy(keyTmp, 0, keys, 0, len);
 	}
+    }
+
+    protected void initReverseIndex() {
+	revPointIdx = new int[numPoints];
+	revPointVal = new double[numPoints];
+	thrPointStop = new int[numThr];
+	int p = 0;
+	for (int i = numVals - 1; i >= 0; i--) {
+	    int sv = sortedVals[i];
+	    if (sv >= 0) {
+		revPointIdx[p] = sv;
+		revPointVal[p] = baseVals[sv];
+		p++;
+	    }
+	    int iThr = valToThr[i];
+	    if (iThr >= 0) {
+		thrPointStop[iThr] = p;
+	    }
+	}
+    }
+
+    protected void recordExported(int thrIndex) {
+	if (exportedCount == exportedIndices.length) {
+	    exportedIndices = Arrays.copyOf(exportedIndices, exportedIndices.length * 2);
+	}
+	exportedIndices[exportedCount++] = thrIndex;
     }
 
     static int maxDigits = 6;
@@ -108,29 +167,37 @@ abstract class SortedFeatureGenerator implements FeatureGenerator {
 	numSamples = samples.length;
 	numVals = numPoints + numSamples;
 
-	cachedFeature = new CachedFeature(feature);
-	Integer[] sortedValsObj = new Integer[numVals];
-	for (int i=0; i<numPoints; i++)
-	    sortedValsObj[i] = new Integer(i);
-	for (int i=0; i<numSamples; i++)
-	    sortedValsObj[numPoints + i] = new Integer(-i-1);
-	Arrays.sort(sortedValsObj, new SampleAndPointComparator());
+	CachedFeature cf = new CachedFeature(feature);
+	cachedFeature = cf;
+	baseVals = cf.vals;
 
 	sortedVals = new int[numVals];
+	double[] sortedKeys = new double[numVals];
+	for (int i=0; i<numPoints; i++) {
+	    sortedVals[i] = i;
+	    sortedKeys[i] = baseVals[i];
+	}
+	for (int i=0; i<numSamples; i++) {
+	    sortedVals[numPoints + i] = -i-1;
+	    sortedKeys[numPoints + i] = cf.eval(samples[i]);
+	}
+	if (numVals > 1) {
+	    stableSortByKey(sortedVals, sortedKeys, new int[numVals], new double[numVals], numVals);
+	}
+
 	double prec = Double.POSITIVE_INFINITY, currentPrec;
 	for (int i=0; i<numVals; i++) {
-	    sortedVals[i] = ((Integer) sortedValsObj[i]).intValue();
-	    currentPrec = precision(evalCached(sortedVals[i]));
+	    currentPrec = precision(sortedKeys[i]);
 	    if (currentPrec < prec)
 		prec = currentPrec;
 	}
 
-	minVal = evalCached(sortedVals[0]);
-	maxVal = evalCached(sortedVals[numVals-1]);
+	minVal = sortedKeys[0];
+	maxVal = sortedKeys[numVals-1];
 	double lastVal = minVal, val;
 	numThr = 0;
 	for (int i=0; i<numVals; i++) {
-	    val = evalCached(sortedVals[i]);
+	    val = sortedKeys[i];
 	    if (val - lastVal > prec) {
 		lastVal = val;
 		numThr++;
@@ -143,7 +210,7 @@ abstract class SortedFeatureGenerator implements FeatureGenerator {
 	lastVal = minVal;
 	firstSample = null; lastSample = null;
 	for (int i=0, iThr=0; i<numVals; i++) {
-	    val = evalCached(sortedVals[i]);
+	    val = sortedKeys[i];
 	    if (isSample(sortedVals[i])) {
 		lastSample = getSample(sortedVals[i]);
 		if (firstSample==null) firstSample = lastSample;

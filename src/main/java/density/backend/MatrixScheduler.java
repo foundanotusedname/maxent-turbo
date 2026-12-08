@@ -14,6 +14,7 @@ final class MatrixScheduler implements AutoCloseable {
     interface WriteBlock { void write() throws IOException; }
 
     private final ForkJoinPool prediction;
+    private final ExecutorService prefetch;
     private final ExecutorService output;
     private final int predictionThreads;
     private final CancellationMonitor cancel;
@@ -31,16 +32,143 @@ final class MatrixScheduler implements AutoCloseable {
         if (parallelism <= 1) {
             predictionThreads = 1;
             prediction = null;
+            prefetch = null;
             output = null;
         } else {
-            int writerThreads = Math.min(4, Math.max(2, parallelism / 2));
+            int ioThreads = Math.min(4, Math.max(2, parallelism / 2));
             predictionThreads = parallelism;
             prediction = new ForkJoinPool(predictionThreads);
-            output = Executors.newFixedThreadPool(writerThreads);
+            prefetch = Executors.newFixedThreadPool(ioThreads);
+            output = Executors.newFixedThreadPool(ioThreads);
         }
     }
 
-    int rowTasks(int models) { return Math.max(1, predictionThreads / models); }
+    int predictionThreads() { return predictionThreads; }
+
+    int rowTasks(int models) {
+        if (predictionThreads <= 1 || models <= 0) return 1;
+        // Over-decompose strips into fine-grained row chunks so ForkJoin work-stealing
+        // absorbs per-species feature-count imbalance without idling cores near strip ends.
+        int target = (predictionThreads * 4 + models - 1) / models;
+        return Math.min(16, Math.max(2, target));
+    }
+
+    void intersectMask(final boolean[][] layers, final boolean[] mask, final int cells) {
+        if (prediction == null || cells < 65536) {
+            System.arraycopy(layers[0], 0, mask, 0, cells);
+            for (int l = 1; l < layers.length; l++) {
+                boolean[] valid = layers[l];
+                for (int i = 0; i < cells; i++) mask[i] &= valid[i];
+            }
+            return;
+        }
+        final int chunks = Math.min(predictionThreads, Math.max(1, cells / 16384));
+        List<Callable<Void>> tasks = new ArrayList<Callable<Void>>(chunks);
+        for (int c = 0; c < chunks; c++) {
+            final int from = (int) ((long) cells * c / chunks);
+            final int to = (int) ((long) cells * (c + 1) / chunks);
+            tasks.add(() -> {
+                System.arraycopy(layers[0], from, mask, from, to - from);
+                for (int l = 1; l < layers.length; l++) {
+                    boolean[] valid = layers[l];
+                    for (int i = from; i < to; i++) mask[i] &= valid[i];
+                }
+                return null;
+            });
+        }
+        List<Future<Void>> futures = prediction.invokeAll(tasks);
+        for (Future<Void> f : futures) {
+            try { f.get(); }
+            catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new CancellationException("Mask intersection interrupted");
+            } catch (ExecutionException ee) {
+                Throwable cause = ee.getCause();
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                throw new RuntimeException(cause);
+            }
+        }
+    }
+
+    List<Future<Long>> prefetchAsync(List<Callable<Void>> tasks) {
+        if (prefetch == null || tasks.isEmpty()) return null;
+        List<Future<Long>> futures = new ArrayList<Future<Long>>(tasks.size());
+        for (Callable<Void> task : tasks) {
+            futures.add(prefetch.submit(() -> {
+                cancel.check("Raster read");
+                long t0 = System.nanoTime();
+                task.call();
+                return System.nanoTime() - t0;
+            }));
+        }
+        return futures;
+    }
+
+    long awaitPrefetch(List<Future<Long>> futures) throws IOException, InterruptedException {
+        if (futures == null || futures.isEmpty()) return 0L;
+        long maxNanos = 0L;
+        boolean completedAll = false;
+        try {
+            for (Future<Long> f : futures) {
+                while (true) {
+                    cancel.check("Raster read");
+                    try {
+                        Long elapsed = f.get(CancellationMonitor.POLL_INTERVAL_MS, TimeUnit.MILLISECONDS);
+                        if (elapsed != null && elapsed > maxNanos) maxNanos = elapsed;
+                        break;
+                    } catch (TimeoutException stillReading) {
+                        // Loop and re-check cancel.
+                    } catch (ExecutionException failure) {
+                        throw propagate(failure.getCause());
+                    }
+                }
+            }
+            completedAll = true;
+            return maxNanos;
+        } finally {
+            if (!completedAll) {
+                for (Future<Long> f : futures) f.cancel(true);
+            }
+        }
+    }
+
+    void drainPrefetchQuietly(List<Future<Long>> futures) {
+        if (futures == null || futures.isEmpty()) return;
+        for (Future<Long> f : futures) f.cancel(true);
+        boolean interrupted = Thread.interrupted();
+        try {
+            for (Future<Long> f : futures) {
+                while (true) {
+                    try {
+                        f.get();
+                        break;
+                    } catch (InterruptedException ignored) {
+                        interrupted = true;
+                    } catch (ExecutionException | CancellationException ignored) {
+                        break;
+                    }
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    void forceAll(List<MatrixOutput> outputs) throws IOException, InterruptedException {
+        if (outputs.isEmpty()) return;
+        if (output == null || outputs.size() == 1) {
+            for (MatrixOutput product : outputs) product.force();
+            return;
+        }
+        List<Future<?>> futures = new ArrayList<Future<?>>(outputs.size());
+        for (MatrixOutput product : outputs) {
+            futures.add(output.submit(() -> {
+                product.force();
+                return null;
+            }));
+        }
+        for (Future<?> f : futures) result(f);
+    }
 
     <T> List<T> inputs(List<Callable<T>> tasks) throws IOException, InterruptedException {
         return inputs(tasks, null);
@@ -205,6 +333,7 @@ final class MatrixScheduler implements AutoCloseable {
     @Override public void close() {
         boolean forceInterrupt = cancel.isCancelled();
         stop(prediction, forceInterrupt);
+        stop(prefetch, forceInterrupt);
         stop(output, false);
         for (GeoTiffWriter.BlockEncoder encoder : allocatedEncoders) encoder.close();
         encoders.remove();

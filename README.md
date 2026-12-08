@@ -1,16 +1,16 @@
 # MaxEnt Turbo (`maxent-turbo`)
 
-[简体中文](README.zh-CN.md) · [Download v2.1.0](https://github.com/foundanotusedname/maxent-turbo/releases/tag/v2.1.0)
+[简体中文](README.zh-CN.md) · [Download v2.2.0](https://github.com/foundanotusedname/maxent-turbo/releases/tag/v2.2.0)
 
-**MaxEnt Turbo (v2.1.0)** is a high-performance GeoTIFF matrix projection engine and multi-interface suite for species distribution modeling (SDM) that projects multiple species with direct threshold binarization under bounded memory and without GDAL, achieving up to **36.5×** speedup over official **Maxent 3.4.4** while preserving identical output file hashes. Built as an independent MIT-licensed derivative around the unmodified Maxent 3.4.4 solver (Phillips et al., 2006, 2017; *unaffiliated with the original Maxent authors*), it ships as a Windows desktop app, CLI, Python SDK, and R package.
+**MaxEnt Turbo (v2.2.0)** is a high-performance GeoTIFF matrix projection engine and multi-interface suite for species distribution modeling (SDM) that projects multiple species with direct threshold binarization under bounded memory and without GDAL, achieving up to **36.5×** speedup over official **Maxent 3.4.4** while preserving identical output file hashes. Built as an independent MIT-licensed derivative around the unmodified Maxent 3.4.4 solver (Phillips et al., 2006, 2017; *unaffiliated with the original Maxent authors*), it ships as a Windows desktop app, CLI, Python SDK, and R package.
 
-## What's New in v2.1.0
+## What's New in v2.2.0
 
-- **Multi-Core Concurrent Evaluation & Double-Buffered Compression Pipeline**: Shares decoded environmental strips in memory across concurrent model/output writers, pipelines reading/evaluation with double-buffered disk flushing, and parallelizes Deflate/ASC/GRD chunk encoding across worker threads.
-- **Unified GeoTIFF Output & MXE-Free Training**: Decouples model training from grid generation (`outputgrids=false` by default). All user-facing spatial outputs (`mean.tif`, `stddev.tif`, `clamping.tif`, binary masks) are produced directly as ArcGIS/QGIS-ready Deflate GeoTIFFs by `MatrixProjection` (`.mxe` remains supported as a readable legacy input).
-- **Per-Scenario Output Overrides (`productIds`) & Native Legacy Grid Inputs**: Supports independent per-scenario product subsets in `MatrixRequest` / R / Python / Desktop (including true **binary-only** scenarios that allocate only 1-byte UInt8 channels with zero Float32 writes), auto-links the training raster folder as an enabled `current` scenario in Desktop, and transparently reads `.asc`/`.grd`/`.bil` (with `.prj` CRS) alongside GeoTIFF and `.mxe`.
-- **Eliminated Post-Training I/O Storm & Uncapped Log Streaming**: Removes redundant per-species `maxent.log` copies and repeated full-attempt SHA-256 scans, verifies only core inference files once with live progress/ETA, and upgrades Desktop log tailing to fast-forward large backlogs without UI lag.
-- **Zero-Overhead Cancellation & Process-Tree Cleanup**: Adds an in-memory `CancellationMonitor` across input auditing, archiving, block reading, and projection scheduling (zero hot-loop filesystem I/O, checkpoint-safe), plus immediate cancellation of stateless commands and 10-second escalation to full process-tree termination on Windows.
+- **Zero-Allocation Lossless Training Engine (6.6×–11.2× Faster vs Official 3.4.4)**: Eliminates hot-loop object allocation in `SortedFeatureGenerator` / `ThrFeatureGenerator` / `HingeFeatureGenerator` and shares one-variable diagnostics (`SharedOneVarMetrics`), cutting GC churn by **73×–231×** (`153.3 GiB` → `0.66 GiB` on 1T full diagnostics, **7.83×** faster than Official 3.4.4; **11.15×** faster on 4-species × 3-fold CV fast mode) while maintaining **100% SHA-256 byte-exact parity** across `.lambdas`, CSVs, `plots/*.dat`, and `plots/*.png`.
+- **Flattened Multi-Core Training Pipeline (~50% → ~100% Core Utilization)**: Replaces nested fold barriers with a species-level flattened priority scheduler, intra-model `ForkJoinPool`, and unified `replicatedProfiles` execution, raising 8-core utilization from ~50% to ~100% (`8.17/8` cores) and cutting 4-species × 3-fold full-diagnostics wall time **6.42×** vs v2.1.0 (`490.4 s` → `76.4 s`).
+- **Compute-Weighted Progress, Smoothed ETA & Diagnostic Toggles**: Tracks training completion by actual compute weight with wave-1 parallel EMA calibration (eliminating early ETA spikes and backwards jumps) and exposes independent Desktop switches for Jackknife, Response Curves, and Plots.
+- **SoA Projection Kernel & Double-Buffered Strip Pipeline**: Compiles projection evaluation into Structure-of-Arrays (`CompiledBufferProgram`) with double-buffered scenario strip decoding and parallel compression, accelerating `3000×3000` multi-scenario GeoTIFF projection an additional **1.30×** over v2.1.0 (`34.7 s` → `26.6 s`) with `16/16` SHA-256 & 0-bit pixel match.
+- **Concurrency & Memory Safety Hardening**: Adds thread-safe regularization/log formatting, per-instance `PlotBox` color isolation for concurrent plotting, and eager `FeaturedSpace` optimization-buffer release after model completion.
 
 ## Performance Highlights
 
@@ -33,7 +33,7 @@
 
 ### Multi-Interface Ecosystem & Desktop Client
 
-- **Desktop Client (`MaxEnt Turbo GUI v2.1.0`)**: Portable Windows x64 client with bundled OpenJDK 21 runtime and adaptive high-DPI layout, covering MXE-free model training, auto-linked `current` scenarios, per-scenario enable & output-mode overrides (`Continuous + Binary` / `Continuous only` / `Binary only`), standalone inference, preflight validation, optional input-audit bypass, responsive log tailing, and process-tree cancellation (see [Desktop Guide](docs/DESKTOP.md)).
+- **Desktop Client (`MaxEnt Turbo GUI v2.2.0`)**: Portable Windows x64 client with bundled OpenJDK 21 runtime and adaptive high-DPI layout, covering MXE-free model training, independent Jackknife/Response-Curve/Plot toggles, compute-weighted smoothed ETA, auto-linked `current` scenarios, per-scenario enable & output-mode overrides (`Continuous + Binary` / `Continuous only` / `Binary only`), standalone inference, preflight validation, optional input-audit bypass, responsive log tailing, and process-tree cancellation (see [Desktop Guide](docs/DESKTOP.md)).
 - **JSON / NDJSON CLI** (`bin/maxent` and `bin/maxent.bat`): Exposes `train-archive`, `model-import`, `preflight`, `matrix-plan`, `matrix-project --progress-events`, `submit`, `status`, `cancel`, `resume`, `artifacts`, plus legacy `density.Project` compatibility (see [CLI Reference](docs/CLI_REFERENCE.md)).
 - **Python SDK (`maxent-matrix`)**: Typed requests, streaming NDJSON progress callbacks, and direct `.to_rasterio()` integration (see [python/](python/)).
 - **R Package (`maxentturbo`)**: Zero-`rJava` process-isolated interface supporting training, matrix projection, persistent jobs, `sf` occurrence inputs, and native `terra::SpatRaster` interoperability (see [R Package Guide](r/README.md)).
@@ -51,7 +51,7 @@ Download prebuilt archives from [GitHub Releases](https://github.com/foundanotus
 | Distribution | Runtime | Verified Environments |
 | --- | --- | --- |
 | Desktop ZIPs (`zh-CN` / `en`) | Windows x64, OpenJDK 21 included | Startup & package manifest verified before release |
-| `maxent-turbo-cli-v2.1.0.zip` | Java 8+, Windows & POSIX launchers | Windows & Ubuntu (Java 8 & 21) |
+| `maxent-turbo-cli-v2.2.0.zip` | Java 8+, Windows & POSIX launchers | Windows & Ubuntu (Java 8 & 21) |
 | Python SDK (`maxent-matrix`) | Python 3.9+ & Java 8+ | Python 3.12 on Windows & Ubuntu |
 | R Package (`maxentturbo`) | R 4.0+ & Java 8+ | R on Windows & Ubuntu (Java 21) |
 
@@ -61,7 +61,7 @@ Extract the portable Windows x64 archive and double-click `MaxEnt Turbo.bat` in 
 
 ### CLI (`preflight` + direct binary projection)
 
-Extract `maxent-turbo-cli-v2.1.0.zip`, ensure `java` is on `PATH` (or set `JAVA_HOME`), and run:
+Extract `maxent-turbo-cli-v2.2.0.zip`, ensure `java` is on `PATH` (or set `JAVA_HOME`), and run:
 
 ```powershell
 # Windows

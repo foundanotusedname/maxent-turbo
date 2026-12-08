@@ -43,6 +43,6 @@ class CachedScaledFeature extends ScaledFeature {
 	    vals[p] = (f.eval(p) - min) / scale;
     }
 
-    public double eval(int p) { return vals[p]; }
+    public double eval(int p) { return vals != null ? vals[p] : super.eval(p); }
     // ... and don't cache samples
 }

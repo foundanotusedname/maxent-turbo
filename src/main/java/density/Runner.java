@@ -50,12 +50,31 @@ public class Runner {
     GUI gui=null;
     String theSpecies;
     NumberFormat nf = NumberFormat.getNumberInstance(Locale.US);
+    private static final ThreadLocal<NumberFormat> FIXED3_NF = new ThreadLocal<NumberFormat>() {
+	@Override protected NumberFormat initialValue() {
+	    NumberFormat f = NumberFormat.getNumberInstance(Locale.US);
+	    f.setGroupingUsed(false);
+	    f.setMinimumFractionDigits(3);
+	    f.setMaximumFractionDigits(3);
+	    return f;
+	}
+    };
+    private static String formatFixed3(double value) {
+	return FIXED3_NF.get().format(value);
+    }
     ArrayList projectedGrids;
     String writtenGrid;
     double aucmax, applyThresholdValue;
     boolean samplesAddedToFeatures;
     String raw2cumfile=null;
     ParallelRun parallelRunner;
+    private ThreadPoolExecutor activeFlattenedPool;
+
+    private ParallelRun ensureParallelRunner() {
+	if (parallelRunner == null && threads() > 1)
+	    parallelRunner = new ParallelRun(threads());
+	return parallelRunner;
+    }
     double[][] coords;
     HashMap<String,Integer> speciesCount;
 
@@ -80,6 +99,36 @@ public class Runner {
     boolean cv() { return params.getString("replicatetype").equals("crossvalidate"); }
     boolean bootstrap() { return params.getString("replicatetype").equals("bootstrap"); }
     boolean subsample() { return params.getString("replicatetype").equals("subsample"); }
+
+    private double wMainRun = 1.0, wProjectRun = 0.0, wOneVarPerVar = 0.0, wLooPerVar = 0.0, wOnlyOnePerVar = 0.0, wPerRunTotal = 1.0;
+
+    private void initTrainingWeights(Feature[] baseFeatures) {
+	int numVars = getTrueBaseFeatures(baseFeatures).length;
+	boolean oneVarActive = is("responsecurves")
+	    && (is("linear") || is("quadratic") || is("threshold") || is("hinge"))
+	    && numVars > 0;
+	boolean jackActive = is("jackknife") && numVars > 1;
+	wMainRun = 1.0;
+	wProjectRun = is("outputGrids") ? 0.5 : 0.0;
+	wOneVarPerVar = oneVarActive ? 0.05 : 0.0;
+	wLooPerVar = jackActive ? 0.85 : 0.0;
+	wOnlyOnePerVar = (jackActive && !oneVarActive) ? 0.05 : 0.0;
+	wPerRunTotal = wMainRun + wProjectRun + numVars * (wOneVarPerVar + wLooPerVar + wOnlyOnePerVar);
+	Utils.startWeightedTrainingProgress(params.species.length, params.species.length * wPerRunTotal, wMainRun, Math.max(1, threads()));
+    }
+
+    private static final class SharedOneVarMetrics {
+	final double[] gain;
+	final double[] testGain;
+	final double[] auc;
+	final boolean[] computed;
+	SharedOneVarMetrics(int n) {
+	    gain = new double[n];
+	    testGain = new double[n];
+	    auc = new double[n];
+	    computed = new boolean[n];
+	}
+    }
 
     static String raw2cumfile(String lambdafile) {
 	return lambdafile.replaceAll(".lambdas$", "_omission.csv");
@@ -284,8 +333,6 @@ public class Runner {
 	Utils.echoln(new Date().toString());
 	Utils.echoln("MaxEnt version "+Utils.version);
 	Utils.interrupt = false;
-	if (threads()>1)
-	    parallelRunner = new ParallelRun(threads());
 	Thread.currentThread().setPriority(Thread.NORM_PRIORITY-1);
 	if (params.layers == null || params.layers.length==0) {
 	    popupError("No environmental layers selected", null);
@@ -374,9 +421,11 @@ public class Runner {
 		return;
 	    }
 	}
-	Utils.startTrainingProgress(params.species.length);
+	initTrainingWeights(baseFeatures);
 	boolean parallelSpecies = threads() > 1 && params.species.length > 1 && !is("askoverwrite") && !is("perSpeciesResults");
 	if (parallelSpecies && !runSpeciesInParallelBatches(baseFeatures, addSamplesToFeatures)) return;
+	ForkJoinPool singleRunIntraPool = (!parallelSpecies && threads() > 1) ? new ForkJoinPool(threads()) : null;
+	try {
 	if (!parallelSpecies) for (int sample=0; sample<params.species.length; sample++) {
 	    theSpecies = params.species[sample];
 	    if (Utils.interrupt) return;
@@ -398,6 +447,7 @@ public class Runner {
 	    final Sample[] ss = sss;
 	    if (ss.length == 0) {
 		Utils.warn2("Skipping " + theSpecies + " because it has 0 training samples", "skippingBecauseNoTrainingSamples");
+		Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		continue; 
 	    }
 	    if (testSampleSet!=null) {
@@ -406,6 +456,7 @@ public class Runner {
 		    //		    if (MaxEnt.bootstrapBetaResults!=null)
 		    //			MaxEnt.bootstrapBetaResults.add(new Double(0.0));
 		    Utils.warn2("Skipping " + theSpecies + " because it has 0 test samples", "skippingBecauseNoTestSamples");
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		    continue;
 		}
 	    }
@@ -415,6 +466,7 @@ public class Runner {
 		if (is("skipIfExists")) {
 		    if (is("appendtoresultsfile"))
 			maybeReplicateHtml(theSpecies, getTrueBaseFeatures(baseFeatures));
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		    continue;
 		}
 		if (is("askoverwrite") && Utils.topLevelFrame!=null) {
@@ -425,6 +477,7 @@ public class Runner {
 		    case 0: 
 			if (is("appendtoresultsfile"))
 			    maybeReplicateHtml(theSpecies, getTrueBaseFeatures(baseFeatures));
+			Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 			continue;
 		    case 3: params.setValue("askoverwrite", false);
 		    case 2: break;
@@ -436,7 +489,10 @@ public class Runner {
 	    if (addSamplesToFeatures) {
 		features = null;  // free up memory before makeFeatures
 		baseFeaturesWithSamples = featuresWithSamples(baseFeatures, ss);
-		if (baseFeaturesWithSamples==null) continue;
+		if (baseFeaturesWithSamples==null) {
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+		    continue;
+		}
 		features = makeFeatures(baseFeaturesWithSamples);
 	    }
 	    Feature[] baseFeaturesNoBias = getTrueBaseFeatures(baseFeaturesWithSamples);
@@ -445,9 +501,11 @@ public class Runner {
 	    Utils.reportDoing(theSpecies + ": ");
 
 	    contributions = null;
-	    MaxentRunResults res = maxentRun(features, ss,
-					     testSampleSet!=null ? testSampleSet.getSamples(theSpecies) : null);
+	    MaxentRunResults res = maxentRunWithIntra(features, ss,
+					     testSampleSet!=null ? testSampleSet.getSamples(theSpecies) : null,
+					     singleRunIntraPool, threads());
 	    if (res==null) return;
+	    Utils.addTrainingWork(wMainRun, "Training (" + (sample + 1) + "/" + params.species.length + "): " + theSpecies);
 	    Utils.echoln("Resulting gain: " + res.gain);
 	    final FeaturedSpace X = res.X;
 
@@ -570,6 +628,8 @@ public class Runner {
 			return;
 		    }
 		}
+	    if (wProjectRun > 0.0)
+		Utils.addTrainingWork(wProjectRun, "Projecting (" + (sample + 1) + "/" + params.species.length + "): " + theSpecies);
 	    if (Utils.interrupt) return;
 	    try {
 		writeSampleAverages(baseFeaturesWithSamples, ss);
@@ -577,9 +637,11 @@ public class Runner {
 		popupError("Error writing file", e);
 		return;
 	    }
+	    SharedOneVarMetrics sharedOneVar = (is("responsecurves") && is("jackknife") && baseFeaturesNoBias.length > 1)
+		? new SharedOneVarMetrics(baseFeaturesNoBias.length) : null;
 	    if (is("responsecurves")) {
 		try {
-		    createProfiles(baseFeaturesWithSamples, lambdafile, ss);
+		    createProfiles(baseFeaturesWithSamples, lambdafile, ss, X.testSamples, sharedOneVar);
 		}
 		catch (IOException e) {
 		    popupError("Error writing response curves for " + theSpecies, e);
@@ -597,7 +659,7 @@ public class Runner {
 	    }
 	    writeContributions(new double[][] { contributions, permcontribs }, "");
 	    double[][] jackknifeGain = (is("jackknife")  && (baseFeaturesNoBias.length > 1)) ? 
-		jackknifeGain(baseFeaturesWithSamples, ss, X.testSamples, res.gain, testGain, auc) :
+		jackknifeGain(baseFeaturesWithSamples, ss, X.testSamples, res.gain, testGain, auc, sharedOneVar) :
 		null;
 
 	    writeSummary(res, testGain, auc, aucSD, trainauc, results, baseFeaturesNoBias, jackknifeGain, entropy, prevalence, permcontribs);
@@ -609,9 +671,11 @@ public class Runner {
 	    maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
 	    Utils.completeTrainingRun(sample + 1, theSpecies);
 	}
-	if (!parallelSpecies)
-	    Utils.completeTrainingRun(params.species.length, null);
-	if (threads()>1)
+	} finally {
+	    if (singleRunIntraPool != null) singleRunIntraPool.shutdown();
+	}
+	Utils.finishTrainingProgress();
+	if (parallelRunner!=null)
 	    parallelRunner.close();
     }
 
@@ -623,14 +687,21 @@ public class Runner {
 	final Feature[] baseFeaturesNoBias;
 	final File outputFile;
 	final String lambdaFile;
-	MaxentRunResults res;
-	double[] computedContributions;
-	double[] permcontribs;
-	double auc, aucSD, trainauc, aucmaxValue, entropy, prevalence, testGain;
+	volatile MaxentRunResults res;
+	volatile double[] computedContributions;
+	volatile double[] permcontribs;
+	volatile double auc, aucSD, trainauc, aucmaxValue, entropy, prevalence, testGain;
 	String preProjectedGrid;
 	String preRenderedPictureLink;
 	String[] preProjectedScenarios;
-	boolean failed;
+	SharedOneVarMetrics sharedOneVar;
+	double[] jackGain;
+	double[] jackTestGain;
+	double[] jackAuc;
+	boolean precomputedOneVar;
+	boolean precomputedJackknife;
+	final AtomicInteger remainingTasks = new AtomicInteger();
+	volatile boolean failed;
 
 	PreparedSpeciesRun(String speciesName, Sample[] ss, Sample[] testss,
 			   Feature[] baseFeaturesWithSamples, Feature[] baseFeaturesNoBias,
@@ -645,15 +716,347 @@ public class Runner {
 	}
     }
 
+    private static final class PrioritizedTask implements Runnable, Comparable<PrioritizedTask> {
+	final int foldSeq;
+	final int kindPriority;
+	final int varIdx;
+	final Runnable work;
+
+	PrioritizedTask(int foldSeq, int kindPriority, int varIdx, Runnable work) {
+	    this.foldSeq = foldSeq;
+	    this.kindPriority = kindPriority;
+	    this.varIdx = varIdx;
+	    this.work = work;
+	}
+
+	public void run() { work.run(); }
+
+	public int compareTo(PrioritizedTask other) {
+	    if (this.foldSeq != other.foldSeq) return this.foldSeq < other.foldSeq ? -1 : 1;
+	    if (this.kindPriority != other.kindPriority) return this.kindPriority < other.kindPriority ? -1 : 1;
+	    return this.varIdx < other.varIdx ? -1 : (this.varIdx > other.varIdx ? 1 : 0);
+	}
+    }
+
+    private PreparedSpeciesRun prepareSpeciesRun(int sample, Feature[] baseFeatures, boolean addSamplesToFeatures) {
+	theSpecies = params.species[sample];
+	if (Utils.interrupt) return null;
+	String suffix = outputFileType();
+	File f = new File(outDir(), theSpecies + suffix);
+	File lf = new File(outDir(), theSpecies + ".lambdas");
+	String lambdafile = lf.getAbsolutePath();
+
+	Sample[] sss = sampleSet.getSamples(theSpecies);
+	if (!params.allowpartialdata()) sss = withAllData(baseFeatures, sss);
+	Sample[] ss = sss;
+	if (ss.length == 0) {
+	    Utils.warn2("Skipping " + theSpecies + " because it has 0 training samples", "skippingBecauseNoTrainingSamples");
+	    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+	    return null;
+	}
+	if (testSampleSet != null && testSampleSet.getSamples(theSpecies).length == 0) {
+	    Utils.warn2("Skipping " + theSpecies + " because it has 0 test samples", "skippingBecauseNoTestSamples");
+	    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+	    return null;
+	}
+	Utils.reportMemory("getSamples");
+
+	Feature[] baseFeaturesWithSamples = baseFeatures;
+	if (addSamplesToFeatures) {
+	    baseFeaturesWithSamples = featuresWithSamples(baseFeatures, ss);
+	    if (baseFeaturesWithSamples == null) {
+		Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+		return null;
+	    }
+	}
+	Feature[] baseFeaturesNoBias = getTrueBaseFeatures(baseFeaturesWithSamples);
+	if (lf.exists() && is("skipIfExists")) {
+	    if (is("appendtoresultsfile")) maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
+	    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+	    return null;
+	}
+	if (Utils.interrupt) return null;
+	Sample[] testss = testSampleSet != null ? testSampleSet.getSamples(theSpecies) : null;
+	return new PreparedSpeciesRun(theSpecies, ss, testss, baseFeaturesWithSamples, baseFeaturesNoBias, f, lambdafile);
+    }
+
+    private boolean runSpeciesFlattenedPipeline(final Feature[] baseFeatures, final boolean addSamplesToFeatures) {
+	final int total = params.species.length;
+	final int numThreads = threads();
+	final long maxMem = Runtime.getRuntime().maxMemory();
+	int windowLimit = Math.min(total, Math.max(numThreads, (int) (maxMem / (64L * 1024L * 1024L))));
+	if (maxMem < 384L * 1024L * 1024L) {
+	    windowLimit = Math.min(total, Math.max(2, Math.min(numThreads, 4)));
+	} else if (maxMem < 768L * 1024L * 1024L) {
+	    windowLimit = Math.min(total, Math.max(2, numThreads));
+	}
+	if (is("responsecurves") || is("plots") || is("jackknife")) {
+	    new File(outDir(), "plots").mkdirs();
+	}
+
+	final boolean oneVarEnabled = is("responsecurves")
+	    && (is("linear") || is("quadratic") || is("threshold") || is("hinge"));
+	final boolean jackEnabled = is("jackknife");
+	final int baseVarCount = getTrueBaseFeatures(baseFeatures).length;
+	final int estTasksPerFold = 1
+	    + (oneVarEnabled ? baseVarCount : 0)
+	    + (jackEnabled && baseVarCount > 1 ? (baseVarCount + (oneVarEnabled ? 0 : baseVarCount)) : 0);
+	final long estTotalTasks = (long) total * estTasksPerFold;
+	final boolean useIntra = estTotalTasks < numThreads;
+	final int intraThreads = useIntra ? Math.max(2, (numThreads + (int) estTotalTasks - 1) / (int) estTotalTasks) : 1;
+	final ForkJoinPool intraPool = useIntra ? new ForkJoinPool(numThreads) : null;
+
+	final PriorityBlockingQueue<Runnable> queue = new PriorityBlockingQueue<Runnable>();
+	final ThreadPoolExecutor pool = new ThreadPoolExecutor(numThreads, numThreads, 0L, TimeUnit.MILLISECONDS, queue);
+	activeFlattenedPool = pool;
+	final java.util.concurrent.locks.ReentrantLock stateLock = new java.util.concurrent.locks.ReentrantLock();
+	final java.util.concurrent.locks.Condition foldReady = stateLock.newCondition();
+	final java.util.concurrent.atomic.AtomicReference<Throwable> firstFailure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+	final AtomicInteger mainDoneCount = new AtomicInteger();
+
+	final PreparedSpeciesRun[] slots = new PreparedSpeciesRun[total];
+	final boolean[] prepared = new boolean[total];
+	int nextToPrep = 0;
+	int nextToFinalize = 0;
+	int activeInFlight = 0;
+
+	try {
+	    while (nextToFinalize < total) {
+		if (Utils.interrupt || firstFailure.get() != null) break;
+
+		// Admit folds up to windowLimit on coordinator thread in exact deterministic RNG order.
+		while (nextToPrep < total && activeInFlight < windowLimit && !Utils.interrupt && firstFailure.get() == null) {
+		    final int foldIdx = nextToPrep++;
+		    final PreparedSpeciesRun item = prepareSpeciesRun(foldIdx, baseFeatures, addSamplesToFeatures);
+		    prepared[foldIdx] = true;
+		    if (item == null) {
+			if (Utils.interrupt) break;
+			continue;
+		    }
+		    slots[foldIdx] = item;
+		    activeInFlight++;
+
+		    final Feature[] trueVars = item.baseFeaturesNoBias;
+		    final int numVars = trueVars.length;
+		    final boolean doOneVar = oneVarEnabled && numVars > 0;
+		    final boolean doJack = jackEnabled && numVars > 1;
+		    final boolean doOnlyOne = doJack && !doOneVar;
+
+		    if (doOneVar) {
+			item.precomputedOneVar = true;
+			if (doJack) item.sharedOneVar = new SharedOneVarMetrics(numVars);
+		    }
+		    if (doJack) {
+			item.precomputedJackknife = true;
+			item.jackGain = new double[numVars * 2];
+			item.jackTestGain = new double[numVars * 2];
+			item.jackAuc = new double[numVars * 2];
+		    }
+
+		    int taskCount = 1 + (doOneVar ? numVars : 0) + (doJack ? numVars : 0) + (doOnlyOne ? numVars : 0);
+		    item.remainingTasks.set(taskCount);
+
+		    final Runnable signalOneDone = new Runnable() {
+			public void run() {
+			    if (item.remainingTasks.decrementAndGet() == 0) {
+				stateLock.lock();
+				try { foldReady.signalAll(); }
+				finally { stateLock.unlock(); }
+			    }
+			}
+		    };
+
+		    // Priority 0: Main model for this fold.
+		    pool.execute(new PrioritizedTask(foldIdx, 0, 0, new Runnable() {
+			public void run() {
+			    Utils.setWorkerProgressSuppressed(true);
+			    try {
+				if (Utils.interrupt || firstFailure.get() != null) return;
+				Feature[] localFeatures = makeFeatures(item.baseFeaturesWithSamples, is("cacheFeatures"), false);
+				if (localFeatures == null || Utils.interrupt) return;
+				MaxentRunResults res = maxentRunPureWithIntra(localFeatures, item.ss, item.testss, intraPool, intraThreads);
+				if (res == null) {
+				    item.failed = true;
+				    return;
+				}
+				Utils.echoln("Resulting gain (" + item.speciesName + "): " + res.gain);
+				res.removeBiasDistribution();
+				FeaturedSpace X = res.X;
+				double auc = X.getAUC(null, X.testSamples);
+				double aucSD = X.aucSD;
+				double trainauc = X.getAUC(null, X.samples);
+				double aucmaxValue = X.aucmax;
+				double entropy = X.getEntropy();
+				double prevalence = X.getPrevalence(params);
+				X.writeFeatureWeights(item.lambdaFile);
+				double testGain = (testSampleSet == null) ? 0 : getTestGain(X);
+				double[] perm = new PermutationImportance().go(baseFeatures, item.ss, item.lambdaFile);
+				item.computedContributions = computeContributions(X);
+				X.releaseOptimizationBuffers();
+				item.res = res;
+				item.auc = auc;
+				item.aucSD = aucSD;
+				item.trainauc = trainauc;
+				item.aucmaxValue = aucmaxValue;
+				item.entropy = entropy;
+				item.prevalence = prevalence;
+				item.testGain = testGain;
+				item.permcontribs = perm;
+				int doneMain = mainDoneCount.incrementAndGet();
+				Utils.addTrainingWork(wMainRun, "Training (" + doneMain + "/" + total + "): " + item.speciesName);
+			    } catch (Throwable t) {
+				firstFailure.compareAndSet(null, t);
+				stateLock.lock();
+				try { foldReady.signalAll(); }
+				finally { stateLock.unlock(); }
+			    } finally {
+				Utils.setWorkerProgressSuppressed(false);
+				signalOneDone.run();
+			    }
+			}
+		    }));
+
+		    // Priority 1: Leave-one-out jackknife models (longest diagnostic tasks -> LPT first).
+		    if (doJack) {
+			for (int v = 0; v < numVars; v++) {
+			    final int me = v;
+			    final Feature toLeaveOut = trueVars[v];
+			    pool.execute(new PrioritizedTask(foldIdx, 1, v, new Runnable() {
+				public void run() {
+				    Utils.setWorkerProgressSuppressed(true);
+				    try {
+					if (Utils.interrupt || firstFailure.get() != null) return;
+					Utils.echoln("Jackknife: leave " + toLeaveOut.name + " out");
+					leaveOneOutRun(item.speciesName, item.baseFeaturesWithSamples, item.ss, item.testss,
+						me, item.jackGain, item.jackTestGain, item.jackAuc, toLeaveOut);
+				    } catch (Throwable t) {
+					firstFailure.compareAndSet(null, t);
+					stateLock.lock();
+					try { foldReady.signalAll(); }
+					finally { stateLock.unlock(); }
+				    } finally {
+					Utils.setWorkerProgressSuppressed(false);
+					if (!Utils.interrupt && firstFailure.get() == null && wLooPerVar > 0.0)
+					    Utils.addTrainingWork(wLooPerVar, "Jackknife (" + item.speciesName + "): -" + toLeaveOut.name);
+					signalOneDone.run();
+				    }
+				}
+			    }));
+			}
+		    }
+
+		    // Priority 2: 1-variable response models (also supplies Jackknife 'only' metrics when shared).
+		    if (doOneVar) {
+			for (int v = 0; v < numVars; v++) {
+			    final int me = v;
+			    final Feature fVar = trueVars[v];
+			    pool.execute(new PrioritizedTask(foldIdx, 2, v, new Runnable() {
+				public void run() {
+				    Utils.setWorkerProgressSuppressed(true);
+				    try {
+					if (Utils.interrupt || firstFailure.get() != null) return;
+					Utils.echoln("Response curve: only " + fVar.name);
+					oneVarResponseRun(item.speciesName, item.baseFeaturesWithSamples, item.ss, item.testss,
+						fVar, item.sharedOneVar, me);
+				    } catch (Throwable t) {
+					firstFailure.compareAndSet(null, t);
+					stateLock.lock();
+					try { foldReady.signalAll(); }
+					finally { stateLock.unlock(); }
+				    } finally {
+					Utils.setWorkerProgressSuppressed(false);
+					if (!Utils.interrupt && firstFailure.get() == null && wOneVarPerVar > 0.0)
+					    Utils.addTrainingWork(wOneVarPerVar, "Response curve (" + item.speciesName + "): " + fVar.name);
+					signalOneDone.run();
+				    }
+				}
+			    }));
+			}
+		    } else if (doOnlyOne) {
+			for (int v = 0; v < numVars; v++) {
+			    final int me = v;
+			    final Feature fVar = trueVars[v];
+			    pool.execute(new PrioritizedTask(foldIdx, 2, v, new Runnable() {
+				public void run() {
+				    Utils.setWorkerProgressSuppressed(true);
+				    try {
+					if (Utils.interrupt || firstFailure.get() != null) return;
+					Utils.echoln("Jackknife: only " + fVar.name);
+					onlyOneRun(item.speciesName, item.baseFeaturesWithSamples, item.ss, item.testss,
+						me, item.jackGain, item.jackTestGain, item.jackAuc, fVar);
+				    } catch (Throwable t) {
+					firstFailure.compareAndSet(null, t);
+					stateLock.lock();
+					try { foldReady.signalAll(); }
+					finally { stateLock.unlock(); }
+				    } finally {
+					Utils.setWorkerProgressSuppressed(false);
+					if (!Utils.interrupt && firstFailure.get() == null && wOnlyOnePerVar > 0.0)
+					    Utils.addTrainingWork(wOnlyOnePerVar, "Jackknife (" + item.speciesName + "): " + fVar.name);
+					signalOneDone.run();
+				    }
+				}
+			    }));
+			}
+		    }
+		}
+
+		// Wait until nextToFinalize is ready (either skipped or all its tasks finished).
+		PreparedSpeciesRun nextItem = slots[nextToFinalize];
+		if (nextItem != null) {
+		    stateLock.lock();
+		    try {
+			while (nextItem.remainingTasks.get() > 0 && !Utils.interrupt && firstFailure.get() == null) {
+			    foldReady.await(200, TimeUnit.MILLISECONDS);
+			}
+		    } catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
+			return false;
+		    } finally {
+			stateLock.unlock();
+		    }
+		}
+
+		Throwable err = firstFailure.get();
+		if (err != null) {
+		    popupError("Error in parallel species training", err instanceof Exception ? (Exception) err : new RuntimeException(err));
+		    return false;
+		}
+		if (Utils.interrupt) return false;
+
+		if (nextItem != null) {
+		    if (nextItem.failed || nextItem.res == null) return false;
+		    if (!finalizeSpeciesRun(nextItem, baseFeatures, false)) return false;
+		    slots[nextToFinalize] = null;
+		    nextItem.res = null;
+		    activeInFlight--;
+		    Utils.completeTrainingRun(nextToFinalize + 1, nextItem.speciesName);
+		}
+		nextToFinalize++;
+	    }
+	    return !Utils.interrupt && firstFailure.get() == null;
+	} finally {
+	    activeFlattenedPool = null;
+	    if (Utils.interrupt || firstFailure.get() != null) pool.shutdownNow();
+	    else pool.shutdown();
+	    try { pool.awaitTermination(30, TimeUnit.SECONDS); }
+	    catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+	    if (intraPool != null) intraPool.shutdown();
+	}
+    }
+
     private boolean runSpeciesInParallelBatches(final Feature[] baseFeatures, final boolean addSamplesToFeatures) {
 	final int total = params.species.length;
+	final boolean gsfromfile = (gs instanceof GridSetFromFile);
+	final boolean canParallelProject = is("outputGrids") && !gsfromfile && !cumulative()
+		&& params.getString("applyThresholdRule").equals("") && !is("cache");
+	if (!canParallelProject) {
+	    return runSpeciesFlattenedPipeline(baseFeatures, addSamplesToFeatures);
+	}
 	int batchLimit = Math.min(threads(), Math.max(1, (int) (Runtime.getRuntime().maxMemory() / (96L * 1024L * 1024L))));
 	if (batchLimit < 2 && Runtime.getRuntime().maxMemory() >= 220L * 1024L * 1024L) {
 	    batchLimit = Math.min(threads(), 2);
 	}
-	final boolean gsfromfile = (gs instanceof GridSetFromFile);
-	final boolean canParallelProject = is("outputGrids") && !gsfromfile && !cumulative()
-		&& params.getString("applyThresholdRule").equals("") && !is("cache");
 	if (canParallelProject && is("pictures")) {
 	    new File(outDir(), "plots").mkdirs();
 	}
@@ -683,10 +1086,12 @@ public class Runner {
 		Sample[] ss = sss;
 		if (ss.length == 0) {
 		    Utils.warn2("Skipping " + theSpecies + " because it has 0 training samples", "skippingBecauseNoTrainingSamples");
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		    continue;
 		}
 		if (testSampleSet != null && testSampleSet.getSamples(theSpecies).length == 0) {
 		    Utils.warn2("Skipping " + theSpecies + " because it has 0 test samples", "skippingBecauseNoTestSamples");
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		    continue;
 		}
 		Utils.reportMemory("getSamples");
@@ -694,11 +1099,15 @@ public class Runner {
 		Feature[] baseFeaturesWithSamples = baseFeatures;
 		if (addSamplesToFeatures) {
 		    baseFeaturesWithSamples = featuresWithSamples(baseFeatures, ss);
-		    if (baseFeaturesWithSamples == null) continue;
+		    if (baseFeaturesWithSamples == null) {
+			Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
+			continue;
+		    }
 		}
 		Feature[] baseFeaturesNoBias = getTrueBaseFeatures(baseFeaturesWithSamples);
 		if (lf.exists() && is("skipIfExists")) {
 		    if (is("appendtoresultsfile")) maybeReplicateHtml(theSpecies, baseFeaturesNoBias);
+		    Utils.addTrainingWork(wPerRunTotal, "Skipped: " + theSpecies);
 		    continue;
 		}
 		if (Utils.interrupt) return false;
@@ -708,17 +1117,14 @@ public class Runner {
 	    }
 
 	    if (runnable.isEmpty()) {
-		Utils.updateTrainingFraction(batchEnd, "Training (" + batchEnd + "/" + total + ")");
 		continue;
 	    }
 
 	    // 2A. Parallel heavy training, AUC, lambdas, and permutation importance.
 	    final int batchSize = runnable.size();
-	    final double batchSpan = batchEnd - batchStart;
 	    final AtomicInteger doneCompute = new AtomicInteger();
 	    final int batchStartIdx = batchStart;
-	    Utils.updateTrainingFraction(batchStart, "Training (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
-	    ExecutorCompletionService<Void> ecs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+	    ExecutorCompletionService<Void> ecs = new ExecutorCompletionService<Void>(ensureParallelRunner().threadPool);
 	    for (final PreparedSpeciesRun task : runnable) {
 		ecs.submit(new Callable<Void>() {
 		    public Void call() throws Exception {
@@ -765,7 +1171,7 @@ public class Runner {
 		try {
 		    ecs.take().get();
 		    int finished = doneCompute.incrementAndGet();
-		    Utils.updateTrainingFraction(batchStartIdx + 0.25 * batchSpan * finished / batchSize,
+		    Utils.addTrainingWork(wMainRun,
 			    "Training (" + (batchStartIdx + finished) + "/" + total + ")");
 		} catch (InterruptedException interrupted) {
 		    Thread.currentThread().interrupt();
@@ -784,8 +1190,6 @@ public class Runner {
 		    if (!item.failed && item.res != null) active.add(item);
 		}
 		if (!active.isEmpty()) {
-		    Utils.updateTrainingFraction(batchStart + 0.25 * batchSpan,
-			    "Projecting (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
 		    String[] lambdaFiles = new String[active.size()];
 		    double[] entropies = new double[active.size()];
 		    String[] outFiles = new String[active.size()];
@@ -807,7 +1211,7 @@ public class Runner {
 			for (PreparedSpeciesRun item : active) item.preProjectedGrid = item.outputFile.getPath();
 		    } else if (!Utils.interrupt) {
 			final int projectSubThreads = Math.max(1, threads() / active.size());
-			ExecutorCompletionService<Void> projEcs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+			ExecutorCompletionService<Void> projEcs = new ExecutorCompletionService<Void>(ensureParallelRunner().threadPool);
 			for (final PreparedSpeciesRun item : active) {
 			    projEcs.submit(new Callable<Void>() {
 				public Void call() throws Exception {
@@ -841,7 +1245,7 @@ public class Runner {
 			}
 		    }
 		    if (is("pictures") && !Utils.interrupt) {
-			ExecutorCompletionService<Void> picEcs = new ExecutorCompletionService<Void>(parallelRunner.threadPool);
+			ExecutorCompletionService<Void> picEcs = new ExecutorCompletionService<Void>(ensureParallelRunner().threadPool);
 			for (final PreparedSpeciesRun item : active) {
 			    picEcs.submit(new Callable<Void>() {
 				public Void call() throws Exception {
@@ -903,25 +1307,26 @@ public class Runner {
 			}
 		    }
 		}
+		if (wProjectRun > 0.0) {
+		    Utils.addTrainingWork(wProjectRun * active.size(),
+			    "Projecting (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
+		}
 	    }
-	    Utils.updateTrainingFraction(batchStart + 0.65 * batchSpan,
-		    "Evaluating (" + (batchStart + 1) + "-" + batchEnd + "/" + total + ")");
 
 	    // 3. Deterministic ordered finalization (thresholds, HTML, response curves, jackknife, summaries).
 	    for (int i = 0; i < batchSize; i++) {
 		PreparedSpeciesRun item = runnable.get(i);
 		if (Utils.interrupt || item.failed || item.res == null) return false;
-		if (!finalizeSpeciesRun(item, baseFeatures)) return false;
+		if (!finalizeSpeciesRun(item, baseFeatures, canParallelProject)) return false;
 		runnable.set(i, null);
-		double frac = batchStart + 0.65 * batchSpan + 0.35 * batchSpan * (i + 1) / batchSize;
-		Utils.updateTrainingFraction(frac, "Evaluating (" + (batchStart + i + 1) + "/" + total + "): " + item.speciesName);
+		Utils.completeTrainingRun(batchStart + i + 1, item.speciesName);
 	    }
 	    Utils.completeTrainingRun(batchEnd, params.species[batchEnd - 1]);
 	}
 	return true;
     }
 
-    private boolean finalizeSpeciesRun(PreparedSpeciesRun item, Feature[] baseFeatures) {
+    private boolean finalizeSpeciesRun(PreparedSpeciesRun item, Feature[] baseFeatures, boolean alreadyCountedProjection) {
 	theSpecies = item.speciesName;
 	MaxentRunResults res = item.res;
 	FeaturedSpace X = res.X;
@@ -1020,6 +1425,8 @@ public class Runner {
 		    return false;
 		}
 	    }
+	if (!alreadyCountedProjection && wProjectRun > 0.0)
+	    Utils.addTrainingWork(wProjectRun, "Projecting: " + theSpecies);
 	if (Utils.interrupt) return false;
 	try {
 	    writeSampleAverages(baseFeaturesWithSamples, ss);
@@ -1027,9 +1434,13 @@ public class Runner {
 	    popupError("Error writing file", e);
 	    return false;
 	}
+	SharedOneVarMetrics sharedOneVar = item.sharedOneVar != null
+	    ? item.sharedOneVar
+	    : ((is("responsecurves") && is("jackknife") && baseFeaturesNoBias.length > 1)
+		? new SharedOneVarMetrics(baseFeaturesNoBias.length) : null);
 	if (is("responsecurves")) {
 	    try {
-		createProfiles(baseFeaturesWithSamples, lambdafile, ss);
+		createProfiles(baseFeaturesWithSamples, lambdafile, ss, X.testSamples, sharedOneVar, item.precomputedOneVar);
 	    } catch (IOException e) {
 		popupError("Error writing response curves for " + theSpecies, e);
 		return false;
@@ -1038,9 +1449,32 @@ public class Runner {
 
 	if (Utils.interrupt) return false;
 	writeContributions(new double[][] { contributions, item.permcontribs }, "");
-	double[][] jackknifeGain = (is("jackknife") && (baseFeaturesNoBias.length > 1)) ?
-	    jackknifeGain(baseFeaturesWithSamples, ss, X.testSamples, res.gain, item.testGain, item.auc) :
-	    null;
+	double[][] jackknifeGain = null;
+	if (is("jackknife") && (baseFeaturesNoBias.length > 1)) {
+	    if (item.precomputedJackknife && item.jackGain != null) {
+		int num = baseFeaturesNoBias.length;
+		boolean hastest = X.testSamples != null && X.testSamples.length > 0;
+		if (sharedOneVar != null) {
+		    for (int i = 0; i < num; i++) {
+			if (i < sharedOneVar.computed.length && sharedOneVar.computed[i]) {
+			    item.jackGain[num + i] = sharedOneVar.gain[i];
+			    if (hastest) {
+				item.jackTestGain[num + i] = sharedOneVar.testGain[i];
+				item.jackAuc[num + i] = sharedOneVar.auc[i];
+			    }
+			}
+		    }
+		}
+		if (is("plots"))
+		    makeJackknifePlots(htmlout, theSpecies, item.jackGain, item.jackTestGain, item.jackAuc,
+			    baseFeaturesNoBias, res.gain, item.testGain, item.auc, hastest, "");
+		jackknifeGain = hastest
+		    ? new double[][] { item.jackGain, item.jackTestGain, item.jackAuc }
+		    : new double[][] { item.jackGain };
+	    } else {
+		jackknifeGain = jackknifeGain(baseFeaturesWithSamples, ss, X.testSamples, res.gain, item.testGain, item.auc, sharedOneVar);
+	    }
+	}
 
 	writeSummary(res, item.testGain, item.auc, item.aucSD, item.trainauc, results, baseFeaturesNoBias, jackknifeGain, item.entropy, item.prevalence, item.permcontribs);
 	writeHtmlDetails(res, item.testGain, item.auc, item.aucSD, item.trainauc);
@@ -1106,7 +1540,7 @@ public class Runner {
 	avgstderr.process(outDir(), species, replicates(species), projdir, outprefix, new File(projdir).isFile()?".csv":outputFileType());
 	if (!is("pictures") || Utils.interrupt || new File(projdir).isFile()) return;
 	if (threads()>1)
-	    parallelRunner.clear();
+	    ensureParallelRunner().clear();
 	for (int i=0; i<suffix.length; i++) {
 	    final int me = i;
 	    final String fn = new File(outDir(), outprefix+"_"+suffix[me]+outputFileType()).getPath();
@@ -1261,15 +1695,22 @@ public class Runner {
 	htmlout.println("curves show how the " + (exponent?"exponent":"predicted probability of presence") + " changes as each environmental variable is varied, keeping all other environmental variables at their average sample value. Click on a response curve to see a larger version.  Note that the curves can be hard to interpret if you have strongly correlated variables, as the model may depend on the correlations in ways that are not evident in the curves.  In other words, the curves show the marginal effect of changing exactly one variable, whereas the model may take advantage of sets of variables changing together.  The curves show the mean response of the " + nr + " replicate Maxent runs (red) and and the mean +/- one standard deviation (blue, two shades for categorical variables).<br><br>");
 	final String[][] links = new String[2][nf];
 	final IOException[] error = new IOException[1];
-	boolean usePool = threads() > 1 && nf > 1;
-	if (usePool) parallelRunner.clear();
+	final Throwable[] fatal = new Throwable[1];
+	final ThreadPoolExecutor sharedPool = activeFlattenedPool;
+	boolean useSharedPool = sharedPool != null && nf > 1;
+	boolean useLegacyPool = !useSharedPool && threads() > 1 && nf > 1;
+	final CountDownLatch latch = useSharedPool ? new CountDownLatch(2 * nf) : null;
+	if (useLegacyPool) ensureParallelRunner().clear();
+	int taskOrder = 0;
 	for (int version=0; version<2; version++) {
 	    final int ver = version;
 	    for (int f=0; f<nf; f++) {
 		final int fi = f;
+		final int idx = taskOrder++;
 		Runnable task = new Runnable() {
 		    public void run() {
 			try {
+			    if (Utils.interrupt) return;
 			    double[][] x = new double[nr][];
 			    double[][] y = new double[nr][];
 			    String varname = baseFeatures[fi].name;
@@ -1300,20 +1741,35 @@ public class Runner {
 			    links[ver][fi] = "<a href = \"plots/" + fname + ".png\"> <img src=\"plots/" + fname + "_thumb.png\"></a>";
 			} catch (IOException ex) {
 			    synchronized (error) { if (error[0] == null) error[0] = ex; }
+			} catch (Throwable ex) {
+			    synchronized (fatal) { if (fatal[0] == null) fatal[0] = ex; }
+			} finally {
+			    if (latch != null) latch.countDown();
 			}
 		    }
 		};
-		if (usePool) parallelRunner.add(task, "Replicated response curve " + baseFeatures[fi].name);
+		if (useSharedPool) sharedPool.execute(new PrioritizedTask(-1, 0, idx, task));
+		else if (useLegacyPool) parallelRunner.add(task, "Replicated response curve " + baseFeatures[fi].name);
 		else {
 		    Utils.reportProgress((f+version*nf)*100/(double) (2*nf));
 		    task.run();
 		    if (error[0] != null) throw error[0];
+		    if (fatal[0] != null) throw (fatal[0] instanceof RuntimeException ? (RuntimeException) fatal[0] : new RuntimeException(fatal[0]));
 		}
 	    }
 	}
-	if (usePool) {
+	if (useSharedPool) {
+	    try { latch.await(); }
+	    catch (InterruptedException ie) {
+		Thread.currentThread().interrupt();
+		throw new IOException("Interrupted while generating replicated response curves", ie);
+	    }
+	    if (error[0] != null) throw error[0];
+	    if (fatal[0] != null) throw (fatal[0] instanceof RuntimeException ? (RuntimeException) fatal[0] : new RuntimeException(fatal[0]));
+	} else if (useLegacyPool) {
 	    parallelRunner.runall("replicated response curves", is("verbose"));
 	    if (error[0] != null) throw error[0];
+	    if (fatal[0] != null) throw (fatal[0] instanceof RuntimeException ? (RuntimeException) fatal[0] : new RuntimeException(fatal[0]));
 	}
 	for (int version=0; version<2; version++) {
 	    if (version==1)
@@ -1733,22 +2189,52 @@ public class Runner {
     }
 
     void createProfiles(final Feature[] baseFeatures, String lambdafile, final Sample[] ss) throws IOException {
-	createProfiles(lambdafile, baseFeatures, ss, null);
+	createProfiles(baseFeatures, lambdafile, ss, null, null, false);
+    }
+
+    void createProfiles(final Feature[] baseFeatures, String lambdafile, final Sample[] ss,
+			final Sample[] testSamples, final SharedOneVarMetrics sharedOneVar) throws IOException {
+	createProfiles(baseFeatures, lambdafile, ss, testSamples, sharedOneVar, false);
+    }
+
+    void createProfiles(final Feature[] baseFeatures, String lambdafile, final Sample[] ss,
+			final Sample[] testSamples, final SharedOneVarMetrics sharedOneVar,
+			boolean oneVarPrecomputed) throws IOException {
+	createProfiles(theSpecies, lambdafile, baseFeatures, ss, null);
 	if (!(is("linear") || is("quadratic") || is("threshold") || is("hinge"))) {
 	    Utils.echoln("Skipping 1-var response curves, as only product features are in use");
 	    return;
 	}
 	htmlout.println("<br>In contrast to the above marginal response curves, each of the following curves represents a different model, namely, a Maxent model created using only the corresponding variable.  These plots reflect the dependence of predicted suitability both on the selected variable and on dependencies induced by correlations between the selected variable and other variables.  They may be easier to interpret if there are strong correlations between variables.<br><br>");
+	if (oneVarPrecomputed) {
+	    for (int i=0; i<baseFeatures.length; i++) {
+		if (!isTrueBaseFeature(baseFeatures[i])) continue;
+		String fname = theSpecies + "_" + baseFeatures[i].name + "_only";
+		htmlout.println("<a href = \"plots/" + fname + ".png\"> <img src=\"plots/" + fname + "_thumb.png\"></a>");
+	    }
+	    htmlout.println("<br>");
+	    return;
+	}
 	if (threads()>1)
-	    parallelRunner.clear();
+	    ensureParallelRunner().clear();
+	int trueIdxCounter = 0;
 	for (int i=0; i<baseFeatures.length; i++) {
 	    if (!isTrueBaseFeature(baseFeatures[i])) continue;
 	    final Feature f = baseFeatures[i];
+	    final int trueIdx = trueIdxCounter++;
+	    final String speciesLabel = theSpecies;
 	    String myname = "Response curve: only " + f.name;
 	    Utils.echoln(myname);
 	    Runnable task = new Runnable() {
 		    public void run() {
-			oneVarResponseRun(baseFeatures, ss, f);
+			Utils.setWorkerProgressSuppressed(true);
+			try {
+			    oneVarResponseRun(speciesLabel, baseFeatures, ss, testSamples, f, sharedOneVar, trueIdx);
+			} finally {
+			    Utils.setWorkerProgressSuppressed(false);
+			    if (!Utils.interrupt && wOneVarPerVar > 0.0)
+				Utils.addTrainingWork(wOneVarPerVar, "Response curve (" + speciesLabel + "): " + f.name);
+			}
 		    }
 		};
 	    String fname = theSpecies + "_" + f.name + "_only";
@@ -1771,22 +2257,37 @@ public class Runner {
     }
 	
     void oneVarResponseRun(Feature[] baseFeatures, Sample[] ss, Feature f) {
+	oneVarResponseRun(theSpecies, baseFeatures, ss, null, f, null, -1);
+    }
+
+    void oneVarResponseRun(String speciesName, Feature[] baseFeatures, Sample[] ss, Sample[] testSamples, Feature f,
+			   SharedOneVarMetrics sharedOneVar, int trueFeatureIdx) {
 	Feature[] only = onlyOneFeature(baseFeatures, f);
-	Feature[] features = makeFeatures(only);
+	Feature[] features = makeFeatures(only, is("cacheFeatures"), false);
 	if (Utils.interrupt) return;
-	Utils.reportDoing(theSpecies + " " + f.name + ": ");
-	final MaxentRunResults res = maxentRun(features, ss, new Sample[0]);
+	Utils.reportDoing(speciesName + " " + f.name + ": ");
+	boolean hastest = testSamples != null && testSamples.length > 0;
+	final MaxentRunResults res = maxentRunPure(features, ss, hastest ? testSamples : new Sample[0]);
 	if (res!=null) {
 	    Utils.echoln("Resulting gain: " + res.gain);
 	    res.removeBiasDistribution();
+	    if (sharedOneVar != null && trueFeatureIdx >= 0) {
+		sharedOneVar.gain[trueFeatureIdx] = res.gain;
+		if (hastest) {
+		    sharedOneVar.auc[trueFeatureIdx] = res.X.getAUC(null, testSamples);
+		    sharedOneVar.testGain[trueFeatureIdx] = getTestGain(res.X);
+		}
+		sharedOneVar.computed[trueFeatureIdx] = true;
+	    }
 	    try {
 		String lambdas = res.X.writeFeatureWeights();
 		//		Feature[] baseFeature = new Feature[] { f };
 		double[][] raw2cum = cumulative() ? 
 		    writeCumulativeIndex(res.X.getWeights(), null, res.X, -1, -1, features, -1) : null;
-		createProfiles(lambdas, only, null, raw2cum);
+		res.X.releaseOptimizationBuffers();
+		createProfiles(speciesName, lambdas, only, null, raw2cum);
 	    } catch (IOException e) {
-		popupError("Error writing response curve for " + theSpecies + " " + f.name, e);
+		popupError("Error writing response curve for " + speciesName + " " + f.name, e);
 		return;
 	    }
 	}
@@ -1850,10 +2351,14 @@ public class Runner {
 
 
     void createProfiles(String lambdafile, Feature[] baseFeatures, Sample[] samples, double[][] raw2cum) throws IOException {
+	createProfiles(theSpecies, lambdafile, baseFeatures, samples, raw2cum);
+    }
+
+    void createProfiles(String speciesName, String lambdafile, Feature[] baseFeatures, Sample[] samples, double[][] raw2cum) throws IOException {
 	boolean oneVarProfile = (samples==null);
 	boolean exponent = is("responseCurvesExponent");
 	if (oneVarProfile) samples = new Sample[0];
-	Utils.reportDoing(theSpecies + " response curves");
+	Utils.reportDoing(speciesName + " response curves");
 	final HashMap map = new HashMap();
 	boolean[] isCategorical = new boolean[baseFeatures.length];
 	double[][] categories = new double[baseFeatures.length][];
@@ -1896,10 +2401,10 @@ public class Runner {
 		}
 	    double[][] rpd = responsePlotData(projgrid, map, name, min, max, isCategorical[i] ? categories[i] : null, exponent);
 
-	    String plotfilename = new File(plotdir, theSpecies + "_" + name + (oneVarProfile?"_only":"")).getPath();
+	    String plotfilename = new File(plotdir, speciesName + "_" + name + (oneVarProfile?"_only":"")).getPath();
 	    try {
 		new ResponsePlot().makeplot(rpd[0], rpd[1], null, isCategorical[i], name,
-					    (exponent?"Log response":"Response") + " of " + theSpecies + " to " + name,
+					    (exponent?"Log response":"Response") + " of " + speciesName + " to " + name,
 					    exponent?"Log Contribution to Raw Prediction":(params.getString("outputformat")+" output"),
 					    plotfilename, min, max, params, exponent,
 					    is("writePlotData") || (replicates()>1));
@@ -1946,6 +2451,10 @@ public class Runner {
     }
 
     void leaveOneOutRun(Feature[] baseFeatures, Sample[] ss, Sample[] testSamples, int me, double[] gain, double[] testgain, double[] auc, Feature toLeaveOut) {
+	leaveOneOutRun(theSpecies, baseFeatures, ss, testSamples, me, gain, testgain, auc, toLeaveOut);
+    }
+
+    void leaveOneOutRun(String speciesName, Feature[] baseFeatures, Sample[] ss, Sample[] testSamples, int me, double[] gain, double[] testgain, double[] auc, Feature toLeaveOut) {
 	boolean hastest = testSamples!=null && testSamples.length>0;
 	Feature[] leaveOneOut = new Feature[baseFeatures.length-1];
 	int cnt=0;
@@ -1954,11 +2463,11 @@ public class Runner {
 		leaveOneOut[cnt++] = baseFeatures[j];
 	Feature[] features = //(addSamplesToFeatures) ?
 	    //	    makeFeatures(featuresWithSamples(leaveOneOut, ss)) :
-	    makeFeatures(leaveOneOut);
+	    makeFeatures(leaveOneOut, is("cacheFeatures"), false);
 	if (features==null) return;
 	if (Utils.interrupt) return;
-	Utils.reportDoing(theSpecies + " " + toLeaveOut.name + ": ");
-	final MaxentRunResults res = maxentRun(features, ss, testSamples);
+	Utils.reportDoing(speciesName + " " + toLeaveOut.name + ": ");
+	final MaxentRunResults res = maxentRunPure(features, ss, testSamples);
 	if (res==null) return;
 	res.removeBiasDistribution();
 	gain[me] = res.gain;
@@ -1978,16 +2487,20 @@ public class Runner {
     }
 
     void onlyOneRun(Feature[] baseFeatures, Sample[] ss, Sample[] testSamples, int me, double[] gain, double[] testgain, double[] auc, Feature onlyfeature) {
+	onlyOneRun(theSpecies, baseFeatures, ss, testSamples, me, gain, testgain, auc, onlyfeature);
+    }
+
+    void onlyOneRun(String speciesName, Feature[] baseFeatures, Sample[] ss, Sample[] testSamples, int me, double[] gain, double[] testgain, double[] auc, Feature onlyfeature) {
 	int num = getTrueBaseFeatures(baseFeatures).length;
 	boolean hastest = testSamples!=null && testSamples.length>0;
 	Feature[] only = onlyOneFeature(baseFeatures, onlyfeature);
 	Feature[] features = //(addSamplesToFeatures) ?
 	    //	    makeFeatures(featuresWithSamples(only, ss)) :
-	    makeFeatures(only);
+	    makeFeatures(only, is("cacheFeatures"), false);
 	if (features==null) return;
 	if (Utils.interrupt) return;
-	Utils.reportDoing(theSpecies + " " + onlyfeature.name + ": ");
-	final MaxentRunResults res = maxentRun(features, ss, testSamples);
+	Utils.reportDoing(speciesName + " " + onlyfeature.name + ": ");
+	final MaxentRunResults res = maxentRunPure(features, ss, testSamples);
 	if (res==null) return;
 	Utils.echoln("Res.gain: " + res.gain);
 	res.removeBiasDistribution();
@@ -2008,14 +2521,20 @@ public class Runner {
     }
 
     double[][] jackknifeGain(final Feature[] baseFeatures, final Sample[] ss, final Sample[] testSamples, double allGain, double allTestGain, double allauc) {
+	return jackknifeGain(baseFeatures, ss, testSamples, allGain, allTestGain, allauc, null);
+    }
+
+    double[][] jackknifeGain(final Feature[] baseFeatures, final Sample[] ss, final Sample[] testSamples,
+			     double allGain, double allTestGain, double allauc, SharedOneVarMetrics sharedOneVar) {
 	final Feature[] features = getTrueBaseFeatures(baseFeatures);
 	int num = features.length;
 	final double[] gain = new double[num*2];
 	final double[] testgain = new double[num*2];
 	final double[] auc = new double[num*2];
 	final boolean hastest = testSamples!=null && testSamples.length>0;
+	final String speciesLabel = theSpecies;
 	if (threads()>1)
-	    parallelRunner.clear();
+	    ensureParallelRunner().clear();
 	for (int i=0; i<num; i++) {
 	    if (Utils.interrupt) return null;
 	    String myname = "Jackknife: leave " + features[i].name + " out";
@@ -2023,7 +2542,14 @@ public class Runner {
 	    final int me = i;
 	    Runnable task = new Runnable() {
 		    public void run() {
-			leaveOneOutRun(baseFeatures, ss, testSamples, me, gain, testgain, auc, features[me]);
+			Utils.setWorkerProgressSuppressed(true);
+			try {
+			    leaveOneOutRun(baseFeatures, ss, testSamples, me, gain, testgain, auc, features[me]);
+			} finally {
+			    Utils.setWorkerProgressSuppressed(false);
+			    if (!Utils.interrupt && wLooPerVar > 0.0)
+				Utils.addTrainingWork(wLooPerVar, "Jackknife (" + speciesLabel + "): -" + features[me].name);
+			}
 		    }
 		};
 	    if (threads()<=1) task.run();
@@ -2031,12 +2557,30 @@ public class Runner {
 	}
 	for (int i=0; i<num; i++) {
 	    if (Utils.interrupt) return null;
+	    if (sharedOneVar != null && i < sharedOneVar.computed.length && sharedOneVar.computed[i]) {
+		Utils.echoln("Jackknife: only " + features[i].name + " (reused from 1-var response model)");
+		gain[num + i] = sharedOneVar.gain[i];
+		if (hastest) {
+		    testgain[num + i] = sharedOneVar.testGain[i];
+		    auc[num + i] = sharedOneVar.auc[i];
+		}
+		if (wOnlyOnePerVar > 0.0)
+		    Utils.addTrainingWork(wOnlyOnePerVar, "Jackknife (" + speciesLabel + "): " + features[i].name);
+		continue;
+	    }
 	    String myname = "Jackknife: only " + features[i].name;
 	    Utils.echoln(myname);
 	    final int me = i;
 	    Runnable task = new Runnable() {
 		    public void run() {
-			onlyOneRun(baseFeatures, ss, testSamples, me, gain, testgain, auc, features[me]);
+			Utils.setWorkerProgressSuppressed(true);
+			try {
+			    onlyOneRun(baseFeatures, ss, testSamples, me, gain, testgain, auc, features[me]);
+			} finally {
+			    Utils.setWorkerProgressSuppressed(false);
+			    if (!Utils.interrupt && wOnlyOnePerVar > 0.0)
+				Utils.addTrainingWork(wOnlyOnePerVar, "Jackknife (" + speciesLabel + "): " + features[me].name);
+			}
 		    }
 		};
 	    if (threads()<=1) task.run();
@@ -2129,7 +2673,12 @@ public class Runner {
 	return maxentRun(features, ss, null);
     }
     MaxentRunResults maxentRun(Feature[] features, Sample[] ss, Sample[] testss) {
-	MaxentRunResults res = maxentRunInternal(features, ss, testss, true);
+	return maxentRunWithIntra(features, ss, testss, null, 1);
+    }
+
+    private MaxentRunResults maxentRunWithIntra(Feature[] features, Sample[] ss, Sample[] testss,
+						ForkJoinPool intraPool, int intraThreads) {
+	MaxentRunResults res = maxentRunInternal(features, ss, testss, true, intraPool, intraThreads);
 	if (res != null) {
 	    determineContributions(res.X);
 	}
@@ -2137,10 +2686,16 @@ public class Runner {
     }
 
     private MaxentRunResults maxentRunPure(Feature[] features, Sample[] ss, Sample[] testss) {
-	return maxentRunInternal(features, ss, testss, false);
+	return maxentRunInternal(features, ss, testss, false, null, 1);
     }
 
-    private MaxentRunResults maxentRunInternal(Feature[] features, Sample[] ss, Sample[] testss, boolean assignFields) {
+    private MaxentRunResults maxentRunPureWithIntra(Feature[] features, Sample[] ss, Sample[] testss,
+						    ForkJoinPool intraPool, int intraThreads) {
+	return maxentRunInternal(features, ss, testss, false, intraPool, intraThreads);
+    }
+
+    private MaxentRunResults maxentRunInternal(Feature[] features, Sample[] ss, Sample[] testss,
+					       boolean assignFields, ForkJoinPool intraPool, int intraThreads) {
 	double[] betas = autoSetBetaValues(features, ss.length);
 	if (assignFields) {
 	    beta_lqp = betas[0];
@@ -2193,7 +2748,13 @@ public class Runner {
 	alg.setParallelUpdateFrequency(params.getint("parallelUpdateFrequency"));
 	if (Utils.interrupt) return null;
 
-	double gain=Math.log(X.bNumPoints()) - alg.run();
+	if (intraPool != null && intraThreads > 1) X.setIntraParallelPool(intraPool, intraThreads);
+	double gain;
+	try {
+	    gain = Math.log(X.bNumPoints()) - alg.run();
+	} finally {
+	    X.setIntraParallelPool(null, 1);
+	}
 	if (Utils.interrupt) return null;
 	MaxentRunResults res = new MaxentRunResults(gain,alg.iteration,X,alg.getTime(),types.toArray(new String[0]));
 	res.betaLqp = betas[0];
@@ -2341,7 +2902,7 @@ public class Runner {
 	initThreshold(thresholdinfo, cnt++, "Equate entropy of thresholded and original distributions");
 
 	//initialize for ROC plots
-	if (is("plots")) initPlots(hastest, X, auc, trainauc);
+	if (raw2cumfile != null && is("plots")) initPlots(hastest, X, auc, trainauc);
 
 	// initialize thresholds for _omission.csv file
 	StringWriter outstring = raw2cumfile==null ? new StringWriter() : null;
@@ -2391,7 +2952,7 @@ public class Runner {
 		    recordThreshold(thresholdinfo[8], testomission + area, attrs);
 		}
 
-		if (is("plots")) 
+		if (raw2cumfile != null && is("plots"))
 		    addPlotPoints(cumulative, area, trainomission, testomission, hastest);
 
 		if (current < thresh.length && cumulative >= thresh[current]) {
@@ -2802,10 +3363,10 @@ public class Runner {
 		}
 	    }
 	}
-	Utils.echoln("Regularization values: linear/quadratic/product: " + nf.format(lqp)
-		+ ", categorical: " + nf.format(cat)
-		+ ", threshold: " + nf.format(thr)
-		+ ", hinge: " + nf.format(hge));
+	Utils.echoln("Regularization values: linear/quadratic/product: " + formatFixed3(lqp)
+		+ ", categorical: " + formatFixed3(cat)
+		+ ", threshold: " + formatFixed3(thr)
+		+ ", hinge: " + formatFixed3(hge));
 	return new double[] { lqp, thr, hge, cat };
     }
 

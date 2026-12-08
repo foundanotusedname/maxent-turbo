@@ -12,23 +12,37 @@ final class MatrixProgress {
     private final boolean stageEvents = Boolean.getBoolean("density.backend.stageEvents");
     private final int models;
     private final long total;
-    private final double totalPixels;
-    private long before, sceneStarted, computeStarted;
-    private double pixelsBefore, reusedPixels, completedComputePixels, completedComputeSeconds;
+    private final double totalWork;
+    private long before, sceneStarted, computeStarted, reusedStrips, completedComputeStrips;
+    private double workBefore, reusedWork, completedComputeWork, completedComputePixels, completedComputeSeconds;
+    private double currentScenarioWeight = 1.0;
+    private double lastRateWork = 0.0, lastRateSeconds = 0.0, emaWorkRate = 0.0, smoothedEta = -1.0;
 
     MatrixProgress(MatrixRequest config, Consumer<Map<String,Object>> listener) {
         this.listener = listener;
         models = config.models.size();
         long strips = 0;
-        double pixels = 0;
+        double work = 0;
         for (MatrixRequest.Scenario scenario : config.scenarios) {
             strips = Math.addExact(strips, scenario.layouts[0].blockCount);
-            pixels += (double) scenario.grid.width * scenario.grid.height;
+            work += (double) scenario.grid.width * scenario.grid.height * scenarioWeight(config, scenario);
         }
         total = strips;
-        totalPixels = pixels;
+        totalWork = work;
         listener.accept(JobStore.map("event", "task_start", "total_scenarios", config.scenarios.size(),
                 "total_models", models, "total_strips", total));
+    }
+
+    private static double scenarioWeight(MatrixRequest config, MatrixRequest.Scenario scenario) {
+        int productBytes = 0;
+        for (MatrixRequest.Product product : scenario.products) productBytes += product.bytes(config.profile);
+        return 1.0 + 0.35 * Math.max(1, productBytes);
+    }
+
+    private static double scenarioWeight(MatrixRequest.Scenario scenario) {
+        int productBytes = 0;
+        for (GeoTiffWriter.Layout layout : scenario.layouts) productBytes += layout.sampleType.bytes;
+        return 1.0 + 0.35 * Math.max(1, productBytes);
     }
 
     void startScenario() { sceneStarted = System.nanoTime(); }
@@ -66,32 +80,65 @@ final class MatrixProgress {
 
     void startCompute(MatrixRequest.Scenario scenario, long reused) {
         computeStarted = System.nanoTime();
-        reusedPixels = pixels(scenario.layouts[0], reused);
+        currentScenarioWeight = scenarioWeight(scenario);
+        reusedStrips = reused;
+        reusedWork = pixels(scenario.layouts[0], reused) * currentScenarioWeight;
         if (reused > 0) commit(scenario, reused);
     }
 
     void commit(MatrixRequest.Scenario scenario, long strips) {
         long completed = before + strips;
-        double pixels = pixels(scenario.layouts[0], strips);
-        double scenarioPixels = Math.max(0.0, pixels - reusedPixels);
+        double px = pixels(scenario.layouts[0], strips);
+        double weight = currentScenarioWeight > 0 ? currentScenarioWeight : scenarioWeight(scenario);
+        double work = px * weight;
+        double scenarioPixels = Math.max(0.0, px - (reusedStrips > 0 ? pixels(scenario.layouts[0], reusedStrips) : 0.0));
+        double scenarioWork = Math.max(0.0, work - reusedWork);
         double scenarioSeconds = secondsSince(computeStarted);
+        long computedStripsNow = completedComputeStrips + Math.max(0L, strips - reusedStrips);
         double totalWorkPixels = completedComputePixels + scenarioPixels;
+        double totalWorkDone = completedComputeWork + scenarioWork;
         double totalWorkSeconds = Math.max(1e-6, completedComputeSeconds + scenarioSeconds);
-        double rate = totalWorkPixels > 0 ? totalWorkPixels * models / totalWorkSeconds : 0.0;
+        double pixelRate = totalWorkPixels > 0 ? totalWorkPixels * models / totalWorkSeconds : 0.0;
+
+        double dt = totalWorkSeconds - lastRateSeconds;
+        if (dt >= 0.5 && totalWorkDone > lastRateWork) {
+            double instWorkRate = (totalWorkDone - lastRateWork) / dt;
+            emaWorkRate = emaWorkRate <= 0.0 ? instWorkRate : (0.25 * instWorkRate + 0.75 * emaWorkRate);
+            lastRateSeconds = totalWorkSeconds;
+            lastRateWork = totalWorkDone;
+        }
+
         Long eta = null;
-        if (completed == total) eta = 0L;
-        else if (rate > 0) eta = (long) Math.ceil(Math.max(0, totalPixels - pixelsBefore - pixels) * models / rate);
+        if (completed == total) {
+            eta = 0L;
+            smoothedEta = 0.0;
+        } else if (computedStripsNow >= 2 && totalWorkSeconds >= 1.5 && totalWorkDone > 0) {
+            double cumWorkRate = totalWorkDone / totalWorkSeconds;
+            double blendedRate = emaWorkRate > 0.0 ? (0.55 * cumWorkRate + 0.45 * emaWorkRate) : cumWorkRate;
+            if (blendedRate > 0) {
+                double remainingWork = Math.max(0.0, totalWork - workBefore - work);
+                double rawEta = remainingWork / blendedRate;
+                smoothedEta = smoothedEta < 0.0 ? rawEta : (0.30 * rawEta + 0.70 * smoothedEta);
+                eta = (long) Math.ceil(smoothedEta);
+            }
+        }
         listener.accept(JobStore.map("event", "progress", "scenario", scenario.id, "completed_strips", completed,
-                "percent", 100.0 * completed / total, "mpixels_per_sec", rate / 1e6, "eta_seconds", eta));
+                "percent", 100.0 * completed / total, "mpixels_per_sec", pixelRate / 1e6, "eta_seconds", eta));
     }
 
     void completeScenario(MatrixRequest.Scenario scenario) {
         GeoTiffWriter.Layout layout = scenario.layouts[0];
         double scenarioTotalPixels = pixels(layout, layout.blockCount);
-        completedComputePixels += Math.max(0.0, scenarioTotalPixels - reusedPixels);
+        double weight = currentScenarioWeight > 0 ? currentScenarioWeight : scenarioWeight(scenario);
+        double scenarioTotalWork = scenarioTotalPixels * weight;
+        completedComputeStrips += Math.max(0L, layout.blockCount - reusedStrips);
+        completedComputePixels += Math.max(0.0, scenarioTotalPixels - (reusedStrips > 0 ? pixels(layout, reusedStrips) : 0.0));
+        completedComputeWork += Math.max(0.0, scenarioTotalWork - reusedWork);
         if (computeStarted != 0) completedComputeSeconds += secondsSince(computeStarted);
         before += layout.blockCount;
-        pixelsBefore += scenarioTotalPixels;
+        workBefore += scenarioTotalWork;
+        reusedStrips = 0;
+        reusedWork = 0;
         listener.accept(JobStore.map("event", "scenario_complete", "scenario", scenario.id,
                 "elapsed_seconds", secondsSince(sceneStarted)));
     }

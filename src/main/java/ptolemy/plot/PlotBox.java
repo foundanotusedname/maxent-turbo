@@ -238,6 +238,10 @@ import javax.swing.SwingUtilities;
    @Pt.AcceptedRating Yellow (cxh)
 */
 public class PlotBox extends JPanel implements Printable {
+    // Guards non-thread-safe AWT/Swing font manager initialization and offscreen Graphics2D rendering
+    // when multiple MaxEnt diagnostic worker threads construct or export plots concurrently.
+    private static final Object AWT_FONT_RENDER_LOCK = new Object();
+
     ///////////////////////////////////////////////////////////////////
     ////                         constructor                       ////
 
@@ -513,16 +517,18 @@ public class PlotBox extends JPanel implements Printable {
      */
     public synchronized BufferedImage exportImage(BufferedImage bufferedImage,
             Rectangle rectangle, RenderingHints hints, boolean transparent) {
-        Graphics2D graphics = bufferedImage.createGraphics();
-        graphics.addRenderingHints(_defaultImageRenderingHints());
+        synchronized (AWT_FONT_RENDER_LOCK) {
+            Graphics2D graphics = bufferedImage.createGraphics();
+            graphics.addRenderingHints(_defaultImageRenderingHints());
 
-        if (!transparent) {
-            graphics.setColor(Color.white); // set the background color
-            graphics.fill(rectangle);
+            if (!transparent) {
+                graphics.setColor(Color.white); // set the background color
+                graphics.fill(rectangle);
+            }
+
+            _drawPlot(graphics, false, rectangle);
+            return bufferedImage;
         }
-
-        _drawPlot(graphics, false, rectangle);
-        return bufferedImage;
     }
 
     /**        Draw this plot onto the provided image.
@@ -1419,8 +1425,10 @@ public class PlotBox extends JPanel implements Printable {
         // Changing legend means we need to repaint the offscreen buffer.
         _plotImage = null;
 
-        _labelFont = Font.decode(name);
-        _labelFontMetrics = getFontMetrics(_labelFont);
+        synchronized (AWT_FONT_RENDER_LOCK) {
+            _labelFont = Font.decode(name);
+            _labelFontMetrics = getFontMetrics(_labelFont);
+        }
     }
 
     /** Set the plot rectangle inside the axes.  This method
@@ -1478,16 +1486,20 @@ public class PlotBox extends JPanel implements Printable {
         // Changing legend means we need to repaint the offscreen buffer.
         _plotImage = null;
 
-        _titleFont = Font.decode(name);
-        _titleFontMetrics = getFontMetrics(_titleFont);
+        synchronized (AWT_FONT_RENDER_LOCK) {
+            _titleFont = Font.decode(name);
+            _titleFontMetrics = getFontMetrics(_titleFont);
+        }
     }
 
     /* Steven Phillips added this */
     public synchronized void setSuperscriptFont(String name) {
         // Changing legend means we need to repaint the offscreen buffer.
         _plotImage = null;
-        _superscriptFont = Font.decode(name);
-        _superscriptFontMetrics = getFontMetrics(_superscriptFont);
+        synchronized (AWT_FONT_RENDER_LOCK) {
+            _superscriptFont = Font.decode(name);
+            _superscriptFontMetrics = getFontMetrics(_superscriptFont);
+        }
     }
 
     /** Specify whether the X axis is wrapped.
@@ -2947,7 +2959,7 @@ public class PlotBox extends JPanel implements Printable {
     // There are 11 colors so that combined with the
     // 10 marks of the Plot class, we can distinguish 110
     // distinct data sets.
-    static protected Color[] _colors = {
+    private static final Color[] DEFAULT_COLORS = {
         new Color(0xff0000), // red
         new Color(0x0000ff), // blue
         new Color(0x00aaaa), // cyan-ish
@@ -2960,6 +2972,9 @@ public class PlotBox extends JPanel implements Printable {
         new Color(0xa0a0a0), // grey-ish
         new Color(0x14ff14), // green-ish
     };
+
+    // Instance-scoped palette initialized to DEFAULT_COLORS so concurrent plots never race on setColors().
+    protected Color[] _colors = DEFAULT_COLORS;
 
     /** @serial Width and height of component in pixels. */
     protected int _width = 500;
@@ -3360,21 +3375,23 @@ public class PlotBox extends JPanel implements Printable {
      */
     private void _measureFonts() {
         // We only measure the fonts once, and we do it from addNotify().
-        if (_labelFont == null) {
-            _labelFont = new Font("Helvetica", Font.PLAIN, 12);
-        }
+        synchronized (AWT_FONT_RENDER_LOCK) {
+            if (_labelFont == null) {
+                _labelFont = new Font("Helvetica", Font.PLAIN, 12);
+            }
 
-        if (_superscriptFont == null) {
-            _superscriptFont = new Font("Helvetica", Font.PLAIN, 9);
-        }
+            if (_superscriptFont == null) {
+                _superscriptFont = new Font("Helvetica", Font.PLAIN, 9);
+            }
 
-        if (_titleFont == null) {
-            _titleFont = new Font("Helvetica", Font.BOLD, 14);
-        }
+            if (_titleFont == null) {
+                _titleFont = new Font("Helvetica", Font.BOLD, 14);
+            }
 
-        _labelFontMetrics = getFontMetrics(_labelFont);
-        _superscriptFontMetrics = getFontMetrics(_superscriptFont);
-        _titleFontMetrics = getFontMetrics(_titleFont);
+            _labelFontMetrics = getFontMetrics(_labelFont);
+            _superscriptFontMetrics = getFontMetrics(_superscriptFont);
+            _titleFontMetrics = getFontMetrics(_titleFont);
+        }
     }
 
     /*

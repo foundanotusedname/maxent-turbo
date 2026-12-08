@@ -59,22 +59,33 @@ final class MatrixModel {
     }
 
     Binding bind(SharedScenarioSource source, Map<List<String>,boolean[]> masks, int cells) {
+        return bind(source, 0, masks, cells, null);
+    }
+
+    Binding bind(SharedScenarioSource source, int slot, Map<List<String>,boolean[]> masks, int cells, MatrixScheduler scheduler) {
         float[][][] values = new float[kernels.length][][];
         boolean[][] valid = new boolean[kernels.length][];
         for (int m = 0; m < kernels.length; m++) {
             values[m] = new float[variables[m].length][];
-            for (int v = 0; v < variables[m].length; v++) values[m][v] = source.values(variables[m][v]);
-            valid[m] = masks.computeIfAbsent(dependencies.get(m), names -> intersect(source, names, cells));
+            for (int v = 0; v < variables[m].length; v++) values[m][v] = source.values(variables[m][v], slot);
+            valid[m] = masks.computeIfAbsent(dependencies.get(m), names -> intersect(source, slot, names, cells, scheduler));
         }
-        return new Binding(values, valid, prior ? source.values(MatrixRequest.PRIOR) : null);
+        return new Binding(values, valid, prior ? source.values(MatrixRequest.PRIOR, slot) : null);
     }
 
-    private static boolean[] intersect(SharedScenarioSource source, List<String> names, int cells) {
-        boolean[] first = source.valid(names.get(0));
+    private static boolean[] intersect(SharedScenarioSource source, int slot, List<String> names, int cells, MatrixScheduler scheduler) {
+        boolean[] first = source.valid(names.get(0), slot);
         if (names.size() == 1) return first;
-        boolean[] mask = Arrays.copyOf(first, cells);
-        for (int layer = 1; layer < names.size(); layer++) {
-            boolean[] valid = source.valid(names.get(layer));
+        final boolean[][] layers = new boolean[names.size()][];
+        for (int layer = 0; layer < names.size(); layer++) layers[layer] = source.valid(names.get(layer), slot);
+        final boolean[] mask = new boolean[cells];
+        if (scheduler != null && scheduler.predictionThreads() > 1 && cells >= 65536) {
+            scheduler.intersectMask(layers, mask, cells);
+            return mask;
+        }
+        System.arraycopy(first, 0, mask, 0, cells);
+        for (int layer = 1; layer < layers.length; layer++) {
+            boolean[] valid = layers[layer];
             for (int i = 0; i < cells; i++) mask[i] &= valid[i];
         }
         return mask;

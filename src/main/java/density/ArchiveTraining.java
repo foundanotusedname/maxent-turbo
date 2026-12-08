@@ -58,8 +58,11 @@ public final class ArchiveTraining extends Runner {
             groups.computeIfAbsent(species, key -> new ArrayList<String>()).add(name);
         }
         return record("groups", groups, "members", observations,
-            "jackknifeApplicable", params.layers.length > 1,
-            "singleVariableResponseApplicable", is("linear") || is("quadratic") || is("threshold") || is("hinge"),
+            "jackknifeApplicable", is("jackknife") && params.layers.length > 1,
+            "responseCurvesApplicable", is("responsecurves"),
+            "plotsApplicable", is("plots"),
+            "writePlotDataApplicable", is("writeplotdata"),
+            "singleVariableResponseApplicable", is("responsecurves") && (is("linear") || is("quadratic") || is("threshold") || is("hinge")),
             "rasterPictures", is("outputGrids") && is("pictures") && !gridsFromFile());
     }
 

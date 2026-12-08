@@ -143,28 +143,134 @@ public class Utils {
 
     static PrintStream logOut = null;
     private static final Object LOG_LOCK = new Object();
+    private static final Object PROGRESS_LOCK = new Object();
     private static final ThreadLocal<Boolean> SUPPRESS_WORKER_PROGRESS = new ThreadLocal<Boolean>();
     private static volatile long trainingLoopStartedNanos;
     private static volatile int trainingTotalRuns = 1;
     private static volatile int trainingCompletedRuns = 0;
+    private static volatile boolean trainingProgressManaged = false;
+    private static volatile double trainingMainRunWeight = 1.0;
+    private static double trainingTotalWork = 1.0;
+    private static double trainingCompletedWork = 0.0;
+    private static double trainingActivePartialWork = 0.0;
+    private static double trainingLastReportedWork = 0.0;
+    private static long trainingLastRateNanos = 0L;
+    private static double trainingLastRateWork = 0.0;
+    private static double trainingEmaRate = 0.0;
+    private static double trainingSmoothedEta = -1.0;
+    private static double trainingWarmupWork = 0.0;
+    private static boolean trainingRateInitialized = false;
 
     static void setWorkerProgressSuppressed(boolean suppressed) {
         if (suppressed) SUPPRESS_WORKER_PROGRESS.set(Boolean.TRUE);
         else SUPPRESS_WORKER_PROGRESS.remove();
     }
     static boolean isWorkerProgressSuppressed() { return Boolean.TRUE.equals(SUPPRESS_WORKER_PROGRESS.get()); }
+    static boolean isTrainingProgressManaged() { return trainingProgressManaged; }
+    static double trainingMainRunWeight() { return trainingMainRunWeight; }
     static void startTrainingProgress(int totalRuns) {
-        trainingTotalRuns = Math.max(1, totalRuns);
-        trainingCompletedRuns = 0;
-        trainingLoopStartedNanos = System.nanoTime();
+        startWeightedTrainingProgress(totalRuns, Math.max(1, totalRuns), 1.0, 1);
+    }
+    static void startWeightedTrainingProgress(int totalRuns, double totalWorkUnits, double mainRunWeight) {
+        startWeightedTrainingProgress(totalRuns, totalWorkUnits, mainRunWeight, 1);
+    }
+    static void startWeightedTrainingProgress(int totalRuns, double totalWorkUnits, double mainRunWeight, int parallelism) {
+        synchronized (PROGRESS_LOCK) {
+            trainingTotalRuns = Math.max(1, totalRuns);
+            trainingCompletedRuns = 0;
+            trainingMainRunWeight = Math.max(1e-6, mainRunWeight);
+            trainingTotalWork = Math.max(1e-6, totalWorkUnits);
+            trainingCompletedWork = 0.0;
+            trainingActivePartialWork = 0.0;
+            trainingLastReportedWork = 0.0;
+            trainingLoopStartedNanos = System.nanoTime();
+            trainingLastRateNanos = trainingLoopStartedNanos;
+            trainingLastRateWork = 0.0;
+            trainingEmaRate = 0.0;
+            trainingSmoothedEta = -1.0;
+            int p = Math.max(1, parallelism);
+            double minFracWork = 0.02 * trainingTotalWork;
+            double waveWork = p > 1 ? p * 0.85 * trainingMainRunWeight : 0.0;
+            trainingWarmupWork = Math.min(trainingTotalWork * 0.15, Math.max(minFracWork, waveWork));
+            trainingRateInitialized = false;
+            trainingProgressManaged = true;
+            TrainingProgress.progress("Training (0/" + trainingTotalRuns + ")", 0.0, null);
+        }
+    }
+    static void finishTrainingProgress() {
+        synchronized (PROGRESS_LOCK) {
+            if (trainingProgressManaged) {
+                trainingCompletedWork = trainingTotalWork;
+                trainingActivePartialWork = 0.0;
+                trainingLastReportedWork = trainingTotalWork;
+                TrainingProgress.progress("Training (" + trainingTotalRuns + "/" + trainingTotalRuns + ")", 100.0, 0L);
+                trainingProgressManaged = false;
+            }
+        }
     }
     static int trainingTotalRuns() { return trainingTotalRuns; }
     static int trainingCompletedRuns() { return trainingCompletedRuns; }
     static long trainingLoopStartedNanos() { return trainingLoopStartedNanos; }
     static void completeTrainingRun(int completed, String species) {
-        trainingCompletedRuns = completed;
-        String msg = "Training (" + completed + "/" + trainingTotalRuns + ")" + (species == null ? "" : ": " + species);
-        updateTrainingFraction(completed, msg);
+        synchronized (PROGRESS_LOCK) {
+            trainingCompletedRuns = completed;
+            if (!trainingProgressManaged) {
+                String msg = "Training (" + completed + "/" + trainingTotalRuns + ")" + (species == null ? "" : ": " + species);
+                updateTrainingFraction(completed, msg);
+            }
+        }
+    }
+    static void addTrainingWork(double deltaWork, String message) {
+        synchronized (PROGRESS_LOCK) {
+            if (!trainingProgressManaged) return;
+            trainingCompletedWork = Math.min(trainingTotalWork, trainingCompletedWork + Math.max(0.0, deltaWork));
+            trainingActivePartialWork = 0.0;
+            emitWeightedTrainingProgressLocked(message);
+        }
+    }
+    static void updateMainRunPartialWork(double partialWork, String message) {
+        synchronized (PROGRESS_LOCK) {
+            if (!trainingProgressManaged) return;
+            trainingActivePartialWork = Math.max(0.0, Math.min(trainingMainRunWeight, partialWork));
+            emitWeightedTrainingProgressLocked(message);
+        }
+    }
+    private static void emitWeightedTrainingProgressLocked(String message) {
+        double effective = Math.min(trainingTotalWork, Math.max(trainingLastReportedWork, trainingCompletedWork + trainingActivePartialWork));
+        trainingLastReportedWork = effective;
+        double frac = effective / trainingTotalWork;
+        long now = System.nanoTime();
+        double elapsed = Math.max(1e-6, (now - trainingLoopStartedNanos) / 1e9);
+        boolean warmedUp = elapsed >= 2.0 && effective >= trainingWarmupWork;
+        if (warmedUp) {
+            if (!trainingRateInitialized) {
+                trainingRateInitialized = true;
+                trainingLastRateNanos = now;
+                trainingLastRateWork = effective;
+            } else {
+                double dt = (now - trainingLastRateNanos) / 1e9;
+                if (dt >= 1.0 && effective > trainingLastRateWork) {
+                    double instRate = (effective - trainingLastRateWork) / dt;
+                    trainingEmaRate = trainingEmaRate <= 0.0 ? instRate : (0.25 * instRate + 0.75 * trainingEmaRate);
+                    trainingLastRateNanos = now;
+                    trainingLastRateWork = effective;
+                }
+            }
+        }
+        Long eta = null;
+        if (frac >= 0.999999) {
+            eta = 0L;
+            trainingSmoothedEta = 0.0;
+        } else if (warmedUp) {
+            double cumRate = effective / elapsed;
+            double rate = trainingEmaRate > 0.0 ? (0.55 * cumRate + 0.45 * trainingEmaRate) : cumRate;
+            if (rate > 0.0) {
+                double rawEta = Math.max(0.0, (trainingTotalWork - effective) / rate);
+                trainingSmoothedEta = trainingSmoothedEta < 0.0 ? rawEta : (0.30 * rawEta + 0.70 * trainingSmoothedEta);
+                eta = (long) Math.ceil(trainingSmoothedEta);
+            }
+        }
+        TrainingProgress.progress(message == null ? "Training" : message, 100.0 * frac, eta);
     }
     static void updateTrainingFraction(double completedUnits, String message) {
         int total = trainingTotalRuns;
@@ -229,6 +335,7 @@ public class Utils {
 	if (isWorkerProgressSuppressed()) return;
 	progressMsg = s;
 	lastProgress = -1.0;
+	if (trainingProgressManaged) return;
 	TrainingProgress.stage(s);
 	reportProgress(0.0);
 	lastProgress = -1.0;
@@ -244,7 +351,8 @@ public class Utils {
     }
     static void reportProgress(String s, double x, Long etaSeconds) {
 	if (isWorkerProgressSuppressed()) return;
-	TrainingProgress.progress(s, x, etaSeconds);
+	if (!trainingProgressManaged)
+	    TrainingProgress.progress(s, x, etaSeconds);
 	if (progressMonitor!=null && (x-lastProgress) >= .005) {
 	    progressMonitor.setProgress((int) x);
 	    progressMonitor.setNote(s);

@@ -197,8 +197,17 @@ final class DesktopSettings {
         JPanel diagnostics = section(text("Training diagnostics and plots", "训练诊断与图表"));
         add(diagnostics, help(new JLabel(text("Archived reports, response curves, and jackknife", "归档报告、响应曲线与刀切法")),
             text("Training vs. GeoTIFF projection", "训练与空间出图解耦"),
-            text("Training saves model archives (.lambdas, model.json, threshold tables), HTML reports, response curves, and jackknife diagnostics without writing legacy .mxe prediction rasters. All spatial prediction maps are exported as Deflate GeoTIFFs by the Matrix Projection engine.",
-                "训练阶段仅导出模型归档（.lambdas、model.json 与阈值表）、HTML 报告、响应曲线与刀切法诊断，不再生成旧版 .mxe 预测图。所有空间栅格图均由矩阵投影引擎统一输出为 Deflate 压缩 GeoTIFF。")));
+            text("Training saves model archives (.lambdas, model.json, threshold tables) and optional diagnostics without writing legacy .mxe prediction rasters. All spatial prediction maps are exported as Deflate GeoTIFFs by the Matrix Projection engine.",
+                "训练阶段仅导出模型归档（.lambdas、model.json 与阈值表）与可选诊断报告，不再生成旧版 .mxe 预测图。所有空间栅格图均由矩阵投影引擎统一输出为 Deflate 压缩 GeoTIFF。")));
+        feature(diagnostics, "jackknife", text("Jackknife variable importance", "刀切法变量重要性 (Jackknife)"), true,
+            text("Trains leave-one-out and single-variable sub-models to measure variable importance. Uncheck for fast modeling (cuts training time by ~80%-90% while keeping .lambdas, AUC, and thresholds 100% identical).",
+                "训练留一法与单变量子模型以评估变量重要性。取消勾选可进入快速建模模式（训练耗时直降约 80%–90%，同时保持 .lambdas、AUC 与全部阈值 100% 逐字节一致）。"));
+        feature(diagnostics, "responsecurves", text("Response curves", "响应曲线 (Response Curves)"), true,
+            text("Generates marginal and single-variable response curves for each environmental predictor. Unchecking skips single-variable sub-models without affecting the main model.",
+                "为每个环境变量生成边际与单变量响应曲线。取消勾选可跳过单变量子模型训练，不影响主模型权重与阈值。"));
+        feature(diagnostics, "plots", text("ROC, omission, and jackknife PNG plots", "ROC、遗漏率与刀切法 PNG 图表 (Plots)"), true,
+            text("Renders diagnostic PNG plots inside the archived diagnostics folder.",
+                "在归档诊断目录中渲染 ROC、遗漏率与刀切法 PNG 图表。"));
         feature(diagnostics, "writeBackgroundPredictions", text("Export background predictions (CSV)", "导出背景点预测值（CSV）"), false,
             text("Stores predictions at individual background points for troubleshooting or further analysis.",
                 "保存各背景点的预测值，用于排查问题或进一步分析。"));

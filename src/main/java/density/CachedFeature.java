@@ -36,7 +36,7 @@ class CachedFeature extends Feature {
 	    vals[p] = f.eval(p);
     }
 
-    public double eval(int p) { return vals[p]; }
+    public double eval(int p) { return vals != null ? vals[p] : f.eval(p); }
     public double eval(Sample s) { return f.eval(s); }  // don't cache for samples
     public boolean hasData(Sample s) { return f.hasData(s); }
 }

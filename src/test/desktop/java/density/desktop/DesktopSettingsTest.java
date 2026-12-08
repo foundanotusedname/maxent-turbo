@@ -28,9 +28,10 @@ public final class DesktopSettingsTest {
             preflightDiagnosticsUseDesktopTerms();
             scenarioTableAndOutputModeValidation();
             tailLogHandlesSmallAndLargeBacklogs();
+            etaTrackerAndDiagnosticOptions();
             desktopCancelHelpersAndPreflightCancel();
         });
-        System.out.println("DesktopSettingsTest: validation, compact layout non-clipping, scenario overrides, log tailing, cancellation, and bilingual diagnostics passed.");
+        System.out.println("DesktopSettingsTest: validation, compact layout non-clipping, scenario overrides, log tailing, ETA smoothing, cancellation, and bilingual diagnostics passed.");
     }
 
     private static void frameControlsRemainUnclipped(Locale locale) {
@@ -289,6 +290,35 @@ public final class DesktopSettingsTest {
         } catch (Exception failure) {
             throw new AssertionError("Log tailing test failed", failure);
         }
+    }
+
+    private static void etaTrackerAndDiagnosticOptions() {
+        DesktopSettings settings = new DesktopSettings();
+        settings.trainingPage();
+        settings.projectionPage();
+        Map<String,Object> defaults = settings.options();
+        require(Boolean.TRUE.equals(defaults.get("jackknife")), "Jackknife enabled by default");
+        require(Boolean.TRUE.equals(defaults.get("responsecurves")), "Response curves enabled by default");
+        require(Boolean.TRUE.equals(defaults.get("plots")), "Diagnostic plots enabled by default");
+
+        DesktopFrame.EtaTracker tracker = new DesktopFrame.EtaTracker();
+        long t0 = 1_000_000_000L;
+        require(tracker.update("stage:train", null, t0) == null, "Warmup null ETA stays null");
+        long first = tracker.update("stage:train", 100.0, t0 + 1_000_000_000L);
+        require(first == 100L, "First ETA initializes cleanly");
+        long damped = tracker.update("stage:train", 200.0, t0 + 2_000_000_000L);
+        require(damped > 100L && damped < 140L, "Sudden upward spike must be damped, got " + damped);
+        long ticked = tracker.tick(t0 + 3_000_000_000L);
+        require(ticked == damped - 1L, "Local 1-second tick decrements smoothly, got " + ticked);
+        require(tracker.update("stage:archive", null, t0 + 4_000_000_000L) == null, "Stage switch resets stale ETA");
+        require(tracker.update("projection", 0.0, t0 + 5_000_000_000L) == 0L, "Zero ETA snaps to 0");
+
+        ptolemy.plot.MyPlot plotA = new ptolemy.plot.MyPlot();
+        ptolemy.plot.MyPlot plotB = new ptolemy.plot.MyPlot();
+        java.awt.Color[] origB = plotB.getColors();
+        plotA.setColors(new java.awt.Color[]{ java.awt.Color.black });
+        require(plotB.getColors() == origB && plotB.getColors().length > 1,
+                "PlotBox setColors must be instance-scoped and not mutate concurrent plots");
     }
 
     private static void desktopCancelHelpersAndPreflightCancel() {

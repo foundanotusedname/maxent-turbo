@@ -45,6 +45,7 @@ class ThrFeatureGenerator extends SortedFeatureGenerator {
 		if (val>thr[iThr-1]) break;
 	    thrLast = iThr;
 	}
+	initReverseIndex();
     }
 
     public void setSampleExpectations(FeaturedSpace X) {
@@ -91,20 +92,33 @@ class ThrFeatureGenerator extends SortedFeatureGenerator {
 	
     public void updateFeatureExpectations(FeaturedSpace X) {
 	double sum = 0.0;
-	for (int i=numVals-1; i>=0; i--) {
-	    if (isPoint(sortedVals[i]))
-		sum += X.getDensity(sortedVals[i]);
-	    int iThr = valToThr[i];
-	    if (iThr>=thrFirst && iThr<thrLast)
-		featureExpectations[iThr] = sum/X.densityNormalizer;
+	final double norm = X.densityNormalizer;
+	final int[] rIdx = revPointIdx;
+	final int[] stops = thrPointStop;
+	final double[] fExp = featureExpectations;
+	int p = 0;
+	if (!X.biasIsBayesianPrior || X.biasIsConstOne) {
+	    final double[] dens = X.density;
+	    for (int t = thrLast - 1; t >= thrFirst; t--) {
+		int stop = stops[t];
+		for (; p < stop; p++) sum += dens[rIdx[p]];
+		fExp[t] = sum / norm;
+	    }
+	} else {
+	    for (int t = thrLast - 1; t >= thrFirst; t--) {
+		int stop = stops[t];
+		for (; p < stop; p++) sum += X.getDensity(rIdx[p]);
+		fExp[t] = sum / norm;
+	    }
 	}
-	for (int i=thrFirst; i<thrLast; i++)
-	    if (features[i] != null)
-		features[i].expectation = featureExpectations[i];
+	for (int k = 0; k < exportedCount; k++) {
+	    int idx = exportedIndices[k];
+	    features[idx].expectation = fExp[idx];
+	}
     }
 	
     double featureEval(int thrIndex, int i) {
-	return feature.eval(i) > thr[thrIndex] ? 1.0 : 0.0; 
+	return baseVals[i] > thr[thrIndex] ? 1.0 : 0.0;
     }
 
     double featureEval(int thrIndex, Sample s) {
@@ -113,10 +127,11 @@ class ThrFeatureGenerator extends SortedFeatureGenerator {
 
     public Feature exportFeature(int thrIndex) {
 	if (features[thrIndex] == null) {
-	    Feature f = new ThresholdFeature(feature, thr[thrIndex], feature.name) {
+	    Feature f = new ThresholdFeature(feature, thr[thrIndex], feature.name, baseVals) {
 		    boolean isGenerated() { return true; }
 		};
 	    features[thrIndex] = f;
+	    recordExported(thrIndex);
 	    f.sampleExpectation = getSampleExpectation(thrIndex);
 	    f.sampleDeviation = getSampleDeviation(thrIndex);
 	    f.expectation = getExpectation(thrIndex);

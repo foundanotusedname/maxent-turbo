@@ -39,9 +39,18 @@ class Sequential {
     NumberFormat nf = NumberFormat.getNumberInstance();
     {nf.setMinimumFractionDigits(6);}
 
+    private synchronized String fmt6(double v) {
+	return nf.format(v);
+    }
+
     void reportStatus() {
 	if (Utils.isWorkerProgressSuppressed()) return;
 	double frac = maxIterations > 0 ? Math.min(1.0, iteration / (double) maxIterations) : 0.0;
+	String label = (Utils.progressMsg == null ? "" : Utils.progressMsg) + "Gain is " + nf.format(Math.log(X.bNumPoints()) - oldLoss);
+	if (Utils.isTrainingProgressManaged()) {
+	    Utils.updateMainRunPartialWork(frac * Utils.trainingMainRunWeight(), label);
+	    return;
+	}
 	int totalRuns = Utils.trainingTotalRuns();
 	int completedRuns = Utils.trainingCompletedRuns();
 	double overall = totalRuns > 1 ? 100.0 * (completedRuns + frac) / totalRuns : 100.0 * frac;
@@ -57,7 +66,6 @@ class Sequential {
 	    if (doneFrac > 0.0 && doneFrac < 1.0 && elapsed >= 1.0)
 		eta = (long) Math.ceil(elapsed * (1.0 - doneFrac) / doneFrac);
 	}
-	String label = (Utils.progressMsg == null ? "" : Utils.progressMsg) + "Gain is " + nf.format(Math.log(X.bNumPoints()) - oldLoss);
 	Utils.reportProgress(label, overall, eta);
     }
     
@@ -95,14 +103,109 @@ class Sequential {
 		bestLb = lb;
 	    }
 	}
-	for (int i=0; i<X.numFeatureGenerators; i++) {
-	    FeatureGenerator featureGen = X.featureGenerators[i];
-	    for (int j=featureGen.getFirstIndex(); j<featureGen.getLastIndex(); j++) {
-		lb = deltaLossBound(featureGen.toFeature(j));
-		if (lb < bestLb) {
-		    bestFeatureGen = featureGen;
-		    bestThr = j;
-		    bestLb = lb;
+	if (X.intraPool != null && X.numFeatureGenerators >= 4) {
+	    final int nGen = X.numFeatureGenerators;
+	    final int chunks = Math.min(nGen, X.intraThreads);
+	    final double[] chunkBestLb = new double[chunks];
+	    final FeatureGenerator[] chunkBestGen = new FeatureGenerator[chunks];
+	    final int[] chunkBestThr = new int[chunks];
+	    final java.util.List<java.util.concurrent.Callable<Void>> tasks =
+		new java.util.ArrayList<java.util.concurrent.Callable<Void>>(chunks);
+	    for (int c = 0; c < chunks; c++) {
+		final int chunkIdx = c;
+		final int from = nGen * c / chunks;
+		final int to = nGen * (c + 1) / chunks;
+		tasks.add(new java.util.concurrent.Callable<Void>() {
+		    public Void call() {
+			double localBest = 1.0;
+			FeatureGenerator localGen = null;
+			int localThr = -1;
+			for (int i = from; i < to; i++) {
+			    FeatureGenerator featureGen = X.featureGenerators[i];
+			    int first = featureGen.getFirstIndex();
+			    int last = featureGen.getLastIndex();
+			    if (featureGen instanceof SortedFeatureGenerator) {
+				SortedFeatureGenerator sfg = (SortedFeatureGenerator) featureGen;
+				double[] sExp = sfg.sampleExpectation;
+				double[] fExp = sfg.featureExpectations;
+				double[] sDev = sfg.sampleDeviation;
+				Feature[] feats = sfg.features;
+				for (int j = first; j < last; j++) {
+				    Feature existing = feats[j];
+				    double lambda = existing == null ? 0.0 : existing.lambda;
+				    double cand = deltaLossBound(sExp[j], fExp[j], lambda, sDev[j]);
+				    if (cand < localBest) {
+					localGen = featureGen;
+					localThr = j;
+					localBest = cand;
+				    }
+				}
+			    } else {
+				for (int j = first; j < last; j++) {
+				    double cand = deltaLossBound(featureGen.toFeature(j));
+				    if (cand < localBest) {
+					localGen = featureGen;
+					localThr = j;
+					localBest = cand;
+				    }
+				}
+			    }
+			}
+			chunkBestLb[chunkIdx] = localBest;
+			chunkBestGen[chunkIdx] = localGen;
+			chunkBestThr[chunkIdx] = localThr;
+			return null;
+		    }
+		});
+	    }
+	    java.util.List<java.util.concurrent.Future<Void>> futures = X.intraPool.invokeAll(tasks);
+	    for (int c = 0; c < chunks; c++) {
+		try {
+		    futures.get(c).get();
+		} catch (InterruptedException ie) {
+		    Thread.currentThread().interrupt();
+		    return null;
+		} catch (java.util.concurrent.ExecutionException ee) {
+		    Throwable cause = ee.getCause();
+		    if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+		    throw new RuntimeException(cause);
+		}
+		if (chunkBestGen[c] != null && chunkBestLb[c] < bestLb) {
+		    bestLb = chunkBestLb[c];
+		    bestFeatureGen = chunkBestGen[c];
+		    bestThr = chunkBestThr[c];
+		}
+	    }
+	} else {
+	    for (int i=0; i<X.numFeatureGenerators; i++) {
+		FeatureGenerator featureGen = X.featureGenerators[i];
+		int first = featureGen.getFirstIndex();
+		int last = featureGen.getLastIndex();
+		if (featureGen instanceof SortedFeatureGenerator) {
+		    SortedFeatureGenerator sfg = (SortedFeatureGenerator) featureGen;
+		    double[] sExp = sfg.sampleExpectation;
+		    double[] fExp = sfg.featureExpectations;
+		    double[] sDev = sfg.sampleDeviation;
+		    Feature[] feats = sfg.features;
+		    for (int j=first; j<last; j++) {
+			Feature existing = feats[j];
+			double lambda = existing == null ? 0.0 : existing.lambda;
+			lb = deltaLossBound(sExp[j], fExp[j], lambda, sDev[j]);
+			if (lb < bestLb) {
+			    bestFeatureGen = featureGen;
+			    bestThr = j;
+			    bestLb = lb;
+			}
+		    }
+		} else {
+		    for (int j=first; j<last; j++) {
+			lb = deltaLossBound(featureGen.toFeature(j));
+			if (lb < bestLb) {
+			    bestFeatureGen = featureGen;
+			    bestThr = j;
+			    bestLb = lb;
+			}
+		    }
 		}
 	    }
 	}
@@ -147,9 +250,30 @@ class Sequential {
     // can return infinity, need to check when called
     double newLossChange(Feature h, double alpha, final int square) { 
 	int i;
-	double Z, lambda;
-	for (i=0, Z=0.0; i<X.numPoints; i++)
-	    Z += X.getDensity(i) * Math.exp(alpha * h.eval(i));
+	double Z = 0.0, lambda;
+	final int n = X.numPoints;
+	final boolean directDens = !X.biasIsBayesianPrior || X.biasIsConstOne;
+	if (directDens) {
+	    final double[] dens = X.density;
+	    if (h instanceof HingeFeature && ((HingeFeature) h).cachedSourceVals != null) {
+		HingeFeature hf = (HingeFeature) h;
+		final double[] vals = hf.cachedSourceVals;
+		final double min = hf.min, range = hf.range;
+		for (i = 0; i < n; i++) {
+		    double d = vals[i];
+		    if (d > min) Z += dens[i] * Math.exp(alpha * ((d - min) / range));
+		    else Z += dens[i];
+		}
+	    } else if (h instanceof CachedFeature) {
+		final double[] vals = ((CachedFeature) h).vals;
+		for (i = 0; i < n; i++) Z += dens[i] * Math.exp(alpha * vals[i]);
+	    } else {
+		for (i = 0; i < n; i++) Z += dens[i] * Math.exp(alpha * h.eval(i));
+	    }
+	} else {
+	    for (i = 0; i < n; i++)
+		Z += X.getDensity(i) * Math.exp(alpha * h.eval(i));
+	}
 
 	lambda = h.getLambda();
 	double result =
@@ -241,8 +365,39 @@ class Sequential {
     double newtonStep(Feature h) {  
 	double uTY = h.getExpectation();
 	double uTHu = 0.0;
-	for (int i=0; i<X.numPoints; i++)
-	    uTHu += X.getDensity(i) * h.eval(i) * h.eval(i);
+	final int n = X.numPoints;
+	final boolean directDens = !X.biasIsBayesianPrior || X.biasIsConstOne;
+	if (directDens) {
+	    final double[] dens = X.density;
+	    if (h instanceof HingeFeature && ((HingeFeature) h).cachedSourceVals != null) {
+		HingeFeature hf = (HingeFeature) h;
+		final double[] vals = hf.cachedSourceVals;
+		final double min = hf.min, range = hf.range;
+		for (int i = 0; i < n; i++) {
+		    double d = vals[i];
+		    if (d > min) {
+			double v = (d - min) / range;
+			uTHu += dens[i] * v * v;
+		    }
+		}
+	    } else if (h instanceof CachedFeature) {
+		final double[] vals = ((CachedFeature) h).vals;
+		for (int i = 0; i < n; i++) {
+		    double v = vals[i];
+		    uTHu += dens[i] * v * v;
+		}
+	    } else {
+		for (int i = 0; i < n; i++) {
+		    double v = h.eval(i);
+		    uTHu += dens[i] * v * v;
+		}
+	    }
+	} else {
+	    for (int i = 0; i < n; i++) {
+		double v = h.eval(i);
+		uTHu += X.getDensity(i) * v * v;
+	    }
+	}
 	uTHu = uTHu / X.densityNormalizer - uTY*uTY;
 	if (uTHu<eps*eps) return 0.0;
 
@@ -310,16 +465,38 @@ class Sequential {
     }
 
     double goodAlpha(Feature h) {
-        double W0, W1, N0, N1;
-        N1 = h.getSampleExpectation();
-        W1 = h.getExpectation();
-        W0 = 1-W1;
-        N0 = 1-N1;
+	return goodAlpha(h.getSampleExpectation(), h.getExpectation(), h.getLambda(), h.getSampleDeviation());
+    }
+
+    double goodAlpha(double N1, double W1, double lambda, double beta1) {
+        double W0 = 1 - W1;
+        double N0 = 1 - N1;
 
 	if (W0<eps || W1<eps) return 0; // constant feature
-	double lambda = h.getLambda();
 	double alpha;
-	double beta1 = h.getSampleDeviation();
+	if (lambda == 0.0) {
+	    if (N1 - beta1 > eps) {
+		double r1 = (N1 - beta1) * W0 / ((N0 + beta1) * W1);
+		if (r1 > 1.0) {
+		    alpha = Math.log(r1);
+		    if (Double.isNaN(alpha) || Double.isInfinite(alpha))
+			Utils.fatalException("goodAlpha: returning "
+					     + alpha + " for pi[f]="+fmt6(N1)+"+-"+fmt6(beta1)+", q[f]="+fmt6(W1), null);
+		    return alpha;
+		}
+	    }
+	    if (N0 - beta1 > eps) {
+		double r2 = (N1 + beta1) * W0 / ((N0 - beta1) * W1);
+		if (r2 >= 0.0 && r2 < 1.0) {
+		    alpha = Math.log(r2);
+		    if (Double.isNaN(alpha) || Double.isInfinite(alpha))
+			Utils.fatalException("goodAlpha: returning "
+					     + alpha + " for pi[f]="+fmt6(N1)+"+-"+fmt6(beta1)+", q[f]="+fmt6(W1), null);
+		    return alpha;
+		}
+	    }
+	    return -0.0;
+	}
 	if (!(N1 - beta1 > eps && 
 	      (alpha = Math.log((N1 - beta1) * W0 / ((N0 + beta1) * W1)))
 	      + lambda > 0.)
@@ -330,7 +507,7 @@ class Sequential {
 	    alpha = -lambda;
 	if (Double.isNaN(alpha) || Double.isInfinite(alpha))
 	    Utils.fatalException("goodAlpha: returning "
-				 + alpha + " for pi[f]="+nf.format(N1)+"+-"+nf.format(beta1)+", q[f]="+nf.format(W1), null);
+				 + alpha + " for pi[f]="+fmt6(N1)+"+-"+fmt6(beta1)+", q[f]="+fmt6(W1), null);
 	return alpha;
     }
 
@@ -342,15 +519,53 @@ class Sequential {
     
     public double deltaLossBound(Feature h) {
 	if (!h.isActive()) return 0;
-        double W0, W1, N0, N1;
-        N1 = h.getSampleExpectation();
+	return deltaLossBound(h.getSampleExpectation(), h.getExpectation(), h.getLambda(), h.getSampleDeviation());
+    }
+
+    double deltaLossBound(double N1, double W1, double lambda, double beta1) {
 	if (N1==-1) return 0; // h doesn't have data for any samples
-        W1 = h.getExpectation();
-        W0 = 1-W1;
-        N0 = 1-N1;
-	double lambda = h.getLambda();
-	double alpha = goodAlpha(h);
-	double beta1 = h.getSampleDeviation();
+        double W0 = 1-W1;
+        double N0 = 1-N1;
+	double alpha;
+	if (W0<eps || W1<eps) {
+	    double sumW = W0 + W1;
+	    if (sumW == 1.0) return 0.0;
+	    double b = Math.log(sumW);
+	    return Double.isNaN(b) ? 0 : b;
+	}
+	if (lambda == 0.0) {
+	    if (N1 - beta1 > eps) {
+		double r1 = (N1 - beta1) * W0 / ((N0 + beta1) * W1);
+		if (r1 > 1.0) {
+		    alpha = Math.log(r1);
+		    if (Double.isNaN(alpha) || Double.isInfinite(alpha)) {
+			Utils.fatalException("goodAlpha: returning "
+					     + alpha + " for pi[f]="+fmt6(N1)+"+-"+fmt6(beta1)+", q[f]="+fmt6(W1), null);
+			return 0;
+		    }
+		    double bound = -N1*alpha + Math.log(W0 + W1*Math.exp(alpha)) + beta1*Math.abs(alpha);
+		    return (Double.isNaN(bound) ? 0 : bound);
+		}
+	    }
+	    if (N0 - beta1 > eps) {
+		double r2 = (N1 + beta1) * W0 / ((N0 - beta1) * W1);
+		if (r2 >= 0.0 && r2 < 1.0) {
+		    alpha = Math.log(r2);
+		    if (Double.isNaN(alpha) || Double.isInfinite(alpha)) {
+			Utils.fatalException("goodAlpha: returning "
+					     + alpha + " for pi[f]="+fmt6(N1)+"+-"+fmt6(beta1)+", q[f]="+fmt6(W1), null);
+			return 0;
+		    }
+		    double bound = -N1*alpha + Math.log(W0 + W1*Math.exp(alpha)) + beta1*Math.abs(alpha);
+		    return (Double.isNaN(bound) ? 0 : bound);
+		}
+	    }
+	    double sumW = W0 + W1;
+	    if (sumW == 1.0) return 0.0;
+	    double b = Math.log(sumW);
+	    return Double.isNaN(b) ? 0 : b;
+	}
+	alpha = goodAlpha(N1, W1, lambda, beta1);
 	if (Double.isInfinite(alpha)) return 0;
 	double bound =
 	    -N1*alpha

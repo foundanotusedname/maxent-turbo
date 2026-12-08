@@ -336,13 +336,14 @@ final class SharedScenarioSource implements AutoCloseable {
     private static final class OpenLayer implements Closeable {
         final RasterWindowSource reader;
         final HashIndex hashes;
-        final float[] values;
-        final boolean[] valid;
+        final float[][] values;
+        final boolean[][] valid;
 
-        OpenLayer(Seal seal, int cells, boolean useTiles, Path directory, CancellationMonitor cancel) throws IOException {
+        OpenLayer(Seal seal, int cells, int slots, boolean useTiles, Path directory, CancellationMonitor cancel) throws IOException {
             Layer layer = seal.layer;
-            values = new float[cells];
-            valid = new boolean[cells];
+            int count = Math.max(1, slots);
+            values = new float[count][cells];
+            valid = new boolean[count][cells];
             if (layer.format == Layer.Format.MXE) {
                 hashes = null;
                 Path spill = useTiles ? directory.resolve(seal.identity + ".mxe-f32") : null;
@@ -375,6 +376,7 @@ final class SharedScenarioSource implements AutoCloseable {
     private final Map<String,OpenLayer> named = new LinkedHashMap<String,OpenLayer>();
     private final PipelineProductProfile profile;
     private final CancellationMonitor cancel;
+    private final int bufferSlots;
 
     SharedScenarioSource(Map<String,Layer> layers, Map<Path,Seal> seals, StripPlanner plan,
                          PipelineProductProfile profile, Path spill) throws IOException {
@@ -391,6 +393,7 @@ final class SharedScenarioSource implements AutoCloseable {
                          CancellationMonitor cancel) throws IOException {
         this.profile = profile;
         this.cancel = cancel != null ? cancel : CancellationMonitor.none();
+        this.bufferSlots = Math.max(1, plan.sourceSlots);
         this.cancel.check("Scenario open");
         int cells = Math.multiplyExact(plan.width, plan.height);
         List<OpenLayer> opened = Collections.synchronizedList(new ArrayList<OpenLayer>());
@@ -400,7 +403,7 @@ final class SharedScenarioSource implements AutoCloseable {
             if (scheduler == null || distinct.size() <= 1) {
                 for (Layer layer : distinct.values()) {
                     this.cancel.check("Scenario open");
-                    OpenLayer source = new OpenLayer(seals.get(layer.path), cells, plan.width < layer.geometry.width, spill, this.cancel);
+                    OpenLayer source = new OpenLayer(seals.get(layer.path), cells, bufferSlots, plan.width < layer.geometry.width, spill, this.cancel);
                     opened.add(source);
                     readers.put(layer.path, source);
                 }
@@ -411,7 +414,7 @@ final class SharedScenarioSource implements AutoCloseable {
                     final boolean tiled = plan.width < layer.geometry.width;
                     tasks.add(() -> {
                         this.cancel.check("Scenario open");
-                        OpenLayer source = new OpenLayer(seal, cells, tiled, spill, this.cancel);
+                        OpenLayer source = new OpenLayer(seal, cells, bufferSlots, tiled, spill, this.cancel);
                         opened.add(source);
                         return new AbstractMap.SimpleImmutableEntry<Path,OpenLayer>(layer.path, source);
                     });
@@ -439,25 +442,40 @@ final class SharedScenarioSource implements AutoCloseable {
         }
     }
 
+    int slots() { return bufferSlots; }
+
     void read(long row, long column, int rows, int columns, MatrixScheduler scheduler) throws IOException, InterruptedException {
+        readInto(0, row, column, rows, columns, scheduler);
+    }
+
+    void readInto(int slot, long row, long column, int rows, int columns, MatrixScheduler scheduler) throws IOException, InterruptedException {
         cancel.check("Raster read");
+        List<Callable<Void>> reads = readTasks(slot, row, column, rows, columns);
+        scheduler.inputs(reads);
+    }
+
+    List<Callable<Void>> readTasks(int slot, long row, long column, int rows, int columns) {
         int cells = rows * columns;
         List<Callable<Void>> reads = new ArrayList<Callable<Void>>(readers.size());
         for (OpenLayer layer : readers.values()) {
+            final float[] targetValues = layer.values[slot];
+            final boolean[] targetValid = layer.valid[slot];
             reads.add(() -> {
                 cancel.check("Raster read");
-                layer.reader.read(row, column, rows, columns, layer.values, layer.valid);
+                layer.reader.read(row, column, rows, columns, targetValues, targetValid);
                 if (profile == PipelineProductProfile.LEGACY) {
-                    for (int i = 0; i < cells; i++) layer.valid[i] &= Float.isFinite(layer.values[i]) && layer.values[i] != -9999f;
+                    for (int i = 0; i < cells; i++) targetValid[i] &= Float.isFinite(targetValues[i]) && targetValues[i] != -9999f;
                 }
                 return null;
             });
         }
-        scheduler.inputs(reads);
+        return reads;
     }
 
-    float[] values(String layer) { return named.get(layer).values; }
-    boolean[] valid(String layer) { return named.get(layer).valid; }
+    float[] values(String layer) { return values(layer, 0); }
+    boolean[] valid(String layer) { return valid(layer, 0); }
+    float[] values(String layer, int slot) { return named.get(layer).values[slot]; }
+    boolean[] valid(String layer, int slot) { return named.get(layer).valid[slot]; }
 
     long decodedBlocks() {
         long count = 0;

@@ -79,4 +79,5 @@ final class PredictionState {
     double clampedPrediction, unclampedPrediction;
     PredictionInput input;
     int cell;
+    double[] slotScratch;
 }

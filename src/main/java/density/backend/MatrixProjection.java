@@ -205,16 +205,34 @@ public final class MatrixProjection {
                 cancel.check("Matrix projection");
                 predictors[i] = new MatrixModel(request.models.get(i), request, scenario, hasPrior, parsed);
             }
+            List<MatrixOutput> allOutputs = new ArrayList<MatrixOutput>(products.length * scenario.layouts.length);
+            for (MatrixOutput[] model : products) Collections.addAll(allOutputs, model);
             try (SharedScenarioSource source = new SharedScenarioSource(scenario.layers, seals, scenario.strips, request.profile, work, scheduler, cancel)) {
                 List<Future<?>> pendingWrites = null;
+                List<Future<Long>> pendingRead = null;
                 try {
                     for (long block = result.reused; block < first.blockCount; block++) {
                         cancel.check("Matrix projection");
                         long row = first.blockRow(block), column = first.blockColumn(block);
                         int rows = first.blockRows(block), cols = first.blockColumns(block);
-                        long readStart = System.nanoTime();
-                        source.read(row, column, rows, cols, scheduler);
-                        result.readNanos += System.nanoTime() - readStart;
+                        int slot = (int) (block % source.slots());
+                        if (pendingRead != null) {
+                            long waitStart = System.nanoTime();
+                            scheduler.awaitPrefetch(pendingRead);
+                            result.readNanos += System.nanoTime() - waitStart;
+                            pendingRead = null;
+                        } else {
+                            long readStart = System.nanoTime();
+                            source.readInto(slot, row, column, rows, cols, scheduler);
+                            result.readNanos += System.nanoTime() - readStart;
+                        }
+                        if (source.slots() > 1 && block + 1 < first.blockCount) {
+                            long nextBlock = block + 1;
+                            int nextSlot = (int) (nextBlock % source.slots());
+                            pendingRead = scheduler.prefetchAsync(source.readTasks(
+                                    nextSlot, first.blockRow(nextBlock), first.blockColumn(nextBlock),
+                                    first.blockRows(nextBlock), first.blockColumns(nextBlock)));
+                        }
                         for (int from = 0; from < products.length; from += scenario.strips.batchSize) {
                             cancel.check("Matrix projection");
                             int count = Math.min(scenario.strips.batchSize, products.length - from);
@@ -226,7 +244,7 @@ public final class MatrixProjection {
                                 MatrixOutput[] outputs = products[m];
                                 LegacyProjectionSummary summary = summaries == null ? null : summaries[m];
                                 long[] suitable = counts == null ? null : counts.model(m);
-                                MatrixModel.Binding binding = predictor.bind(source, masks, rows * cols);
+                                MatrixModel.Binding binding = predictor.bind(source, slot, masks, rows * cols, scheduler);
                                 final long blockId = block;
                                 batch.add(() -> {
                                     byte[][] raw = predictor.evaluate(binding, scenario.layouts, blockId, rowTasks, summary, suitable, cancel);
@@ -266,7 +284,7 @@ public final class MatrixProjection {
                             scheduler.awaitWrites(pendingWrites);
                             pendingWrites = null;
                             long commitStart = System.nanoTime();
-                            for (MatrixOutput[] model : products) for (MatrixOutput product : model) product.force();
+                            scheduler.forceAll(allOutputs);
                             long previous = journal.committed();
                             if (summaries != null) LegacyProjectionSummary.save(work, through, summaries);
                             if (counts != null) counts.save(work, through);
@@ -282,6 +300,7 @@ public final class MatrixProjection {
                     scheduler.awaitWrites(pendingWrites);
                     pendingWrites = null;
                 } finally {
+                    scheduler.drainPrefetchQuietly(pendingRead);
                     scheduler.drainWritesQuietly(pendingWrites);
                 }
                 result.decoded = source.decodedBlocks();

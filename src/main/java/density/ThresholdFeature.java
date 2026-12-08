@@ -28,14 +28,23 @@ import java.util.*;
 class ThresholdFeature extends Feature {
     double threshold;
     Feature f;
+    final double[] cachedSourceVals;
 
     public ThresholdFeature(Feature f, double threshold, String s) {
+	this(f, threshold, s, null);
+    }
+
+    ThresholdFeature(Feature f, double threshold, String s, double[] cachedSourceVals) {
 	super(f.n, "(" + threshold + "<" + s + ")");
 	this.f = f;
 	this.threshold = threshold;
+	this.cachedSourceVals = cachedSourceVals;
     }
 
-    public double eval(int i) { return (f.eval(i) > threshold) ? 1.0 : 0.0; }
+    public double eval(int i) {
+	double d = cachedSourceVals != null ? cachedSourceVals[i] : f.eval(i);
+	return (d > threshold) ? 1.0 : 0.0;
+    }
     public double eval(Sample s) { return (f.eval(s) > threshold) ? 1.0 : 0.0; }
     public boolean hasData(Sample s) { return f.hasData(s); }
     boolean isBinary() { return true; }

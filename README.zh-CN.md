@@ -1,16 +1,16 @@
 # MaxEnt Turbo (`maxent-turbo`)
 
-[English](README.md) · [下载 v2.1.0](https://github.com/foundanotusedname/maxent-turbo/releases/tag/v2.1.0)
+[English](README.md) · [下载 v2.2.0](https://github.com/foundanotusedname/maxent-turbo/releases/tag/v2.2.0)
 
-**MaxEnt Turbo (v2.1.0)** 是一款面向物种分布建模（SDM）的高性能 GeoTIFF 矩阵投影引擎与多接口工具套件，在有界内存和无需 GDAL 的前提下，可将多物种投影并直接按阈值二值化，速度较官方 **Maxent 3.4.4** 提升可达 **36.5 倍**且保持输出文件相同哈希。本项目基于未修改的 Maxent 3.4.4 统计求解器独立衍生（MIT 许可证，*与原版作者无隶属关系*），提供开箱即用的 Windows 桌面端、CLI、Python SDK 与 R 接口。
+**MaxEnt Turbo (v2.2.0)** 是一款面向物种分布建模（SDM）的高性能 GeoTIFF 矩阵投影引擎与多接口工具套件，在有界内存和无需 GDAL 的前提下，可将多物种投影并直接按阈值二值化，速度较官方 **Maxent 3.4.4** 提升可达 **36.5 倍**且保持输出文件相同哈希。本项目基于未修改的 Maxent 3.4.4 统计求解器独立衍生（MIT 许可证，*与原版作者无隶属关系*），提供开箱即用的 Windows 桌面端、CLI、Python SDK 与 R 接口。
 
-## v2.1.0 核心升级
+## v2.2.0 核心升级
 
-- **多核并发写出 + 双缓冲流水线与并行压缩**：同一情景的环境栅格条带在内存中跨并发模型/输出文件共享，读盘计算与写盘刷出双缓冲重叠执行，并在工作线程池中并发完成 Deflate / ASC / GRD 分块编码压缩。
-- **全面统一 Deflate GeoTIFF 输出，解耦训练与出图**：训练阶段默认关闭旧内核 `.mxe` 预测图输出（`outputgrids=false`），仅产出模型归档（`.lambdas`、`model.json`、阈值表）与统计诊断；所有用户侧空间栅格（`mean.tif`、`stddev.tif`、`clamping.tif`、二值图）统一由多核矩阵引擎直接输出为 ArcGIS/QGIS 原生可读的压缩 GeoTIFF（`.mxe` 保留为可读输入以兼容旧数据）。
-- **情景级产物覆写（`productIds`）与原生 ASC/GRD/BIL 读取**：CLI、R 包、Python SDK 与桌面端全面支持按情景独立选择输出模式（含真正的**仅二值化**模式，仅分配 1 字节 UInt8 通道，不压缩也不写盘任何 Float32 连续图）；桌面端加载训练栅格目录后自动联动添加默认勾选的 `current` 情景，矩阵引擎透明读取 `.asc`/`.grd`/`.bil`（含 `.prj` 坐标系）。
-- **消除训练后大盘 I/O 风暴与日志流卡顿**：移除按物种复制 `N` 份 `maxent.log` 及全盘重复计算 SHA-256 的瓶颈，全流程仅对核心推理文件去重校验 1 遍并补充实时进度/ETA；解除桌面端日志 160 行/350ms 限速并在大积压时自动快进跳至尾部。
-- **零损耗内存取消监控与进程树清理**：新增后台 `CancellationMonitor`（热循环仅读内存原子标志位，零性能损耗），覆盖训练前审计、训练后归档、投影源栅格审计、大块读取与调度循环且保持断点续跑完好；桌面端支持无状态命令瞬时终止与有状态作业 10 秒超时升级为「强制终止」（清理整棵子进程树，避免 Windows 残留后台 JVM）。
+- **零分配无损训练引擎（较官方 3.4.4 提速 6.6×–11.2×）**：消除 `SortedFeatureGenerator` / `ThrFeatureGenerator` / `HingeFeatureGenerator` 热循环中的临时对象分配并跨模型复用单变量指标（`SharedOneVarMetrics`），将 GC 回收总量骤降 **73×–231×**（单线程完整诊断 `153.3 GiB` → `0.66 GiB`，较官方提速 **7.83×**；4 物种 × 3 折快速模式较官方提速 **11.15×**、较 v2.1.0 提速 **3.22×**），同时保持 `.lambdas`、CSV、`plots/*.dat` 与 `plots/*.png` **100% SHA-256 逐字节一致**。
+- **扁平化多核训练调度（8 核利用率由 ~50% 提升至 ~100%）**：以物种级扁平优先级调度队列、模型内 `ForkJoinPool` 协同计算以及统一的 `replicatedProfiles` 线程池替代旧版嵌套栅栏等待，将 8 核平均核心占用率提升至 `8.17/8`，4 物种 × 3 折完整诊断耗时较 v2.1.0 缩短 **6.42×**（`490.4 s` → `76.4 s`）。
+- **计算量加权进度、首波校准平滑 ETA 与诊断项独立开关**：训练进度按主训练/刀切法/响应曲线实际算力加权统计，引入首波并发完成后再锁定 EMA 速率的预热机制（消除 ETA 初期虚高与回跳），并在桌面端开放刀切法检验、响应曲线、诊断图表的独立开关。
+- **SoA 投影内核与双缓冲条带流水线**：矩阵投影引入数组结构体编译内核（`CompiledBufferProgram`）与双缓冲条带解码/并行压缩调度，在 `3000×3000` 多情景 4 物种 × 3 折基准上较 v2.1.0 再提速 **1.30×**（`34.7 s` → `26.6 s`），`16/16` GeoTIFF 保持 SHA-256 与 0 比特像元完全一致。
+- **并发安全与内存即时释放加固**：修复多线程日志/正则化格式化竞态与 `PlotBox` 静态调色板共享竞态，并在主模型与贡献度计算完成后立即释放 `FeaturedSpace` 优化期缓存。
 
 ## 性能实测
 
@@ -33,7 +33,7 @@
 
 ### 多接口生态与桌面端
 
-- **桌面端 (`MaxEnt Turbo GUI v2.1.0`)**：Windows x64 便携包内置 OpenJDK 21 运行时并自适应高分屏，支持无 `.mxe` 训练流程、训练目录自动联动加入 `current` 情景、情景独立勾选与输出模式覆写（`连续 + 二值` / `仅连续` / `仅二值`）、独立模型推理、预检、可选跳过源栅格审计、无卡顿实时日志与进程树级取消清理（见[桌面端指南](docs/DESKTOP.zh-CN.md)）。
+- **桌面端 (`MaxEnt Turbo GUI v2.2.0`)**：Windows x64 便携包内置 OpenJDK 21 运行时并自适应高分屏，支持无 `.mxe` 训练流程、刀切法/响应曲线/图表独立开关、加权平滑 ETA、训练目录自动联动加入 `current` 情景、情景独立勾选与输出模式覆写（`连续 + 二值` / `仅连续` / `仅二值`）、独立模型推理、预检、可选跳过源栅格审计、无卡顿实时日志与进程树级取消清理（见[桌面端指南](docs/DESKTOP.zh-CN.md)）。
 - **JSON / NDJSON CLI**（`bin/maxent` 与 `bin/maxent.bat`）：提供 `train-archive`、`model-import`、`preflight`、`matrix-plan`、`matrix-project --progress-events`、`submit`、`status`、`cancel`、`resume`、`artifacts`，并兼容原版 `density.Project`（见 [CLI 与 SDK 接口](docs/CLI_REFERENCE.zh-CN.md)）。
 - **Python SDK (`maxent-matrix`)**：提供类型化请求、流式 NDJSON 进度回调及 `.to_rasterio()` 直接互操作（见 [python/](python/)）。
 - **R 接口 (`maxentturbo`)**：无需 `rJava` 的进程隔离封装，支持模型训练、矩阵投影、持久化作业、`sf` 样点输入及 `terra::SpatRaster` 原生读写（见 [R 接口指南](r/README.md)）。
@@ -51,7 +51,7 @@
 | 发行包 / 接口 | 运行要求 | 自动验证环境 |
 | --- | --- | --- |
 | 桌面端 ZIP（`zh-CN` / `en`） | Windows x64，内置 OpenJDK 21 | 发布前验证桌面启动与包清单完整性 |
-| `maxent-turbo-cli-v2.1.0.zip` | Java 8+，附 Windows 与 POSIX 启动脚本 | Windows 与 Ubuntu（Java 8、21） |
+| `maxent-turbo-cli-v2.2.0.zip` | Java 8+，附 Windows 与 POSIX 启动脚本 | Windows 与 Ubuntu（Java 8、21） |
 | Python SDK (`maxent-matrix`) | Python 3.9+ 与 Java 8+ | Windows 与 Ubuntu 上的 Python 3.12 |
 | R 接口 (`maxentturbo`) | R 4.0+ 与 Java 8+ | Windows 与 Ubuntu 上的 R（Java 21） |
 
@@ -61,7 +61,7 @@
 
 ### 命令行（预检 + 直接二值投影）
 
-解压 `maxent-turbo-cli-v2.1.0.zip`，确保 `java` 在 `PATH` 中（或已设置 `JAVA_HOME`）后运行：
+解压 `maxent-turbo-cli-v2.2.0.zip`，确保 `java` 在 `PATH` 中（或已设置 `JAVA_HOME`）后运行：
 
 ```powershell
 # Windows

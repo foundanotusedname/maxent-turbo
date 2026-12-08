@@ -748,6 +748,7 @@ public class Project {
 	final Pfeature[] features;
 	final double[] lambdas;
 	final BufferFeature[] buffered;
+	final CompiledBufferProgram compiled;
 	final VariableValue[] variables;
 	final double dN, lPN;
 
@@ -758,6 +759,7 @@ public class Project {
 	    this.grids=grids; this.cgrids=cgrids; this.clampValues=clampValues;
 	    this.features=features; this.lambdas=lambdas; this.variables=variables;
 	    buffered = bufferFeatures ? compileBufferFeatures(features) : null;
+	    compiled = compileBufferProgram(buffered, lambdas);
 	    fade=is("fadeByClamping"); minclamp=is("minClamping"); strictClamp=!is("extrapolate");
 	    dN=densityNormalizer; lPN=linearPredictorNormalizer;
 	    this.clampOutput=clampOutput;
@@ -771,6 +773,7 @@ public class Project {
 	    grids=source.grids; cgrids=source.cgrids; clampValues=source.clampValues;
 	    features=source.features; lambdas=source.lambdas; variables=source.variables;
 	    buffered=source.buffered;
+	    compiled=source.compiled;
 	    fade=source.fade; minclamp=source.minclamp; strictClamp=source.strictClamp;
 	    dN=source.dN; lPN=source.lPN;
 	    NODATA_value=source.NODATA_value;
@@ -807,7 +810,15 @@ public class Project {
 	double pred(int r, int c, boolean clamp, boolean complaints, PredictionState work) {
 	    double sum=0.0;
 	    // Filtering preserves lambda-file order and each original multiply/add.
-	    if (buffered!=null && work.input!=null) {
+	    if (compiled!=null && work.input!=null) {
+		double[] slots = work.slotScratch;
+		int needed = compiled.slotScratchLength();
+		if (slots == null || slots.length < needed) {
+		    slots = new double[needed];
+		    work.slotScratch = slots;
+		}
+		sum = compiled.eval(work.input.variables, work.cell, clamp, slots);
+	    } else if (buffered!=null && work.input!=null) {
 		float[][] values = work.input.variables;
 		int cell = work.cell;
 		for (int i=0; i<buffered.length; i++) sum += lambdas[i] * buffered[i].eval(values,cell,clamp);
@@ -1154,6 +1165,284 @@ public class Project {
 	    if (value<0) return 0.0;
 	    if (value>1) return 1.0;
 	    return value;
+	}
+    }
+
+    /**
+     * Structure-of-Arrays, run-grouped evaluator for {@link BufferFeature} lists.
+     * Pre-loads and clamps each unique environmental variable once per cell and
+     * executes contiguous same-op runs in exact original feature order (0 ULP diff).
+     */
+    private static CompiledBufferProgram compileBufferProgram(BufferFeature[] buffered, double[] lambdas) {
+	if (buffered == null || buffered.length == 0 || lambdas == null || lambdas.length != buffered.length)
+	    return null;
+	final int n = buffered.length;
+	for (int i = 0; i < n; i++) {
+	    if (!Double.isFinite(lambdas[i])) return null;
+	}
+	ArrayList<BufferValue> uniqueSlots = new ArrayList<BufferValue>();
+	int[] firstBase = new int[n];
+	boolean[] firstRev = new boolean[n];
+	int[] secondBase = new int[n];
+	boolean[] secondRev = new boolean[n];
+	for (int i = 0; i < n; i++) {
+	    BufferValue v1 = buffered[i].first;
+	    firstBase[i] = internSlot(uniqueSlots, v1);
+	    firstRev[i] = v1.reverse;
+	    BufferValue v2 = buffered[i].second;
+	    if (v2 != null) {
+		secondBase[i] = internSlot(uniqueSlots, v2);
+		secondRev[i] = v2.reverse;
+	    } else {
+		secondBase[i] = -1;
+	    }
+	}
+	final int numSlots = uniqueSlots.size();
+	int[] slotVarIdx = new int[numSlots];
+	boolean[] slotBounded = new boolean[numSlots];
+	double[] slotLower = new double[numSlots];
+	double[] slotUpper = new double[numSlots];
+	float[] slotLowerF = new float[numSlots];
+	float[] slotUpperF = new float[numSlots];
+	for (int s = 0; s < numSlots; s++) {
+	    BufferValue bv = uniqueSlots.get(s);
+	    slotVarIdx[s] = bv.index;
+	    slotBounded[s] = bv.bounded;
+	    slotLower[s] = bv.lower;
+	    slotUpper[s] = bv.upper;
+	    slotLowerF[s] = (float) bv.lower;
+	    slotUpperF[s] = (float) bv.upper;
+	}
+
+	int[] fVar1 = new int[n];
+	int[] fVar2 = new int[n];
+	double[] fLower = new double[n];
+	double[] fUpper = new double[n];
+	double[] fHingeRange = new double[n];
+	double[] fScaleMin = new double[n];
+	double[] fScaleRange = new double[n];
+	double[] fLambda = new double[n];
+	int[] ops = new int[n];
+	for (int i = 0; i < n; i++) {
+	    BufferFeature bf = buffered[i];
+	    fVar1[i] = firstRev[i] ? (firstBase[i] + numSlots) : firstBase[i];
+	    fVar2[i] = secondBase[i] < 0 ? -1 : (secondRev[i] ? (secondBase[i] + numSlots) : secondBase[i]);
+	    fLower[i] = bf.lower;
+	    fUpper[i] = bf.upper;
+	    fHingeRange[i] = bf.hingeRange;
+	    fScaleMin[i] = bf.scaleMin;
+	    fScaleRange[i] = bf.scaleRange;
+	    fLambda[i] = lambdas[i];
+	    if (bf.kind == BufferFeature.HINGE && !bf.scaled
+		    && bf.lower < bf.upper && Double.isFinite(bf.hingeRange) && bf.hingeRange > 0.0) {
+		ops[i] = CompiledBufferProgram.OP_HINGE_UNSCALED;
+	    } else if (bf.kind == BufferFeature.LINEAR && bf.scaled) {
+		ops[i] = CompiledBufferProgram.OP_LINEAR_SCALED;
+	    } else if (bf.kind == BufferFeature.SQUARE && bf.scaled) {
+		ops[i] = CompiledBufferProgram.OP_SQUARE_SCALED;
+	    } else if (bf.kind == BufferFeature.PRODUCT && bf.scaled) {
+		ops[i] = CompiledBufferProgram.OP_PRODUCT_SCALED;
+	    } else if (bf.kind == BufferFeature.THRESHOLD && !bf.scaled) {
+		ops[i] = CompiledBufferProgram.OP_THRESHOLD_UNSCALED;
+	    } else if (bf.kind == BufferFeature.CATEGORY && !bf.scaled) {
+		ops[i] = CompiledBufferProgram.OP_CATEGORY_UNSCALED;
+	    } else {
+		ops[i] = CompiledBufferProgram.OP_GENERAL;
+	    }
+	}
+
+	int[] tmpOp = new int[n];
+	int[] tmpStart = new int[n];
+	int[] tmpEnd = new int[n];
+	int runCount = 0;
+	int idx = 0;
+	while (idx < n) {
+	    int op = ops[idx];
+	    int start = idx++;
+	    while (idx < n && ops[idx] == op) {
+		idx++;
+	    }
+	    tmpOp[runCount] = op;
+	    tmpStart[runCount] = start;
+	    tmpEnd[runCount] = idx;
+	    runCount++;
+	}
+
+	return new CompiledBufferProgram(
+		numSlots, slotVarIdx, slotBounded, slotLower, slotUpper, slotLowerF, slotUpperF,
+		fVar1, fVar2, fLower, fUpper, fHingeRange, fScaleMin, fScaleRange, fLambda, buffered,
+		Arrays.copyOf(tmpOp, runCount), Arrays.copyOf(tmpStart, runCount),
+		Arrays.copyOf(tmpEnd, runCount));
+    }
+
+    private static int internSlot(ArrayList<BufferValue> slots, BufferValue target) {
+	long loBits = Double.doubleToRawLongBits(target.lower);
+	long hiBits = Double.doubleToRawLongBits(target.upper);
+	for (int i = 0; i < slots.size(); i++) {
+	    BufferValue existing = slots.get(i);
+	    if (existing.index == target.index
+		    && existing.bounded == target.bounded
+		    && (!target.bounded
+			|| (Double.doubleToRawLongBits(existing.lower) == loBits
+			    && Double.doubleToRawLongBits(existing.upper) == hiBits))) {
+		return i;
+	    }
+	}
+	slots.add(target);
+	return slots.size() - 1;
+    }
+
+    private static final class CompiledBufferProgram {
+	static final int OP_HINGE_UNSCALED = 0;
+	static final int OP_LINEAR_SCALED = 1;
+	static final int OP_SQUARE_SCALED = 2;
+	static final int OP_PRODUCT_SCALED = 3;
+	static final int OP_THRESHOLD_UNSCALED = 4;
+	static final int OP_CATEGORY_UNSCALED = 5;
+	static final int OP_GENERAL = 6;
+
+	final int numSlots;
+	final int[] slotVarIdx;
+	final boolean[] slotBounded;
+	final double[] slotLower, slotUpper;
+	final float[] slotLowerF, slotUpperF;
+
+	final int[] fVar1, fVar2;
+	final double[] fLower, fUpper, fHingeRange, fScaleMin, fScaleRange, fLambda;
+	final BufferFeature[] fallback;
+
+	final int[] runOp, runStart, runEnd;
+
+	CompiledBufferProgram(int numSlots, int[] slotVarIdx, boolean[] slotBounded,
+			      double[] slotLower, double[] slotUpper, float[] slotLowerF, float[] slotUpperF,
+			      int[] fVar1, int[] fVar2, double[] fLower, double[] fUpper, double[] fHingeRange,
+			      double[] fScaleMin, double[] fScaleRange, double[] fLambda, BufferFeature[] fallback,
+			      int[] runOp, int[] runStart, int[] runEnd) {
+	    this.numSlots = numSlots;
+	    this.slotVarIdx = slotVarIdx;
+	    this.slotBounded = slotBounded;
+	    this.slotLower = slotLower;
+	    this.slotUpper = slotUpper;
+	    this.slotLowerF = slotLowerF;
+	    this.slotUpperF = slotUpperF;
+	    this.fVar1 = fVar1;
+	    this.fVar2 = fVar2;
+	    this.fLower = fLower;
+	    this.fUpper = fUpper;
+	    this.fHingeRange = fHingeRange;
+	    this.fScaleMin = fScaleMin;
+	    this.fScaleRange = fScaleRange;
+	    this.fLambda = fLambda;
+	    this.fallback = fallback;
+	    this.runOp = runOp;
+	    this.runStart = runStart;
+	    this.runEnd = runEnd;
+	}
+
+	int slotScratchLength() { return numSlots << 1; }
+
+	double eval(float[][] values, int cell, boolean clamp, double[] slotVals) {
+	    final int ns = numSlots;
+	    if (clamp) {
+		for (int s = 0; s < ns; s++) {
+		    float v = values[slotVarIdx[s]][cell];
+		    if (slotBounded[s]) {
+			if (v < slotLower[s]) v = slotLowerF[s];
+			else if (v > slotUpper[s]) v = slotUpperF[s];
+		    }
+		    slotVals[s] = v;
+		    slotVals[s + ns] = -v;
+		}
+	    } else {
+		for (int s = 0; s < ns; s++) {
+		    float v = values[slotVarIdx[s]][cell];
+		    slotVals[s] = v;
+		    slotVals[s + ns] = -v;
+		}
+	    }
+
+	    double sum = 0.0;
+	    final int numRuns = runOp.length;
+	    for (int r = 0; r < numRuns; r++) {
+		final int start = runStart[r];
+		final int end = runEnd[r];
+		switch (runOp[r]) {
+		case OP_HINGE_UNSCALED: {
+		    if (clamp) {
+			for (int i = start; i < end; i++) {
+			    double val = Math.min(1.0, Math.max(0.0, (slotVals[fVar1[i]] - fLower[i]) / fHingeRange[i]));
+			    sum += fLambda[i] * val;
+			}
+		    } else {
+			for (int i = start; i < end; i++) {
+			    double val = Math.max(0.0, (slotVals[fVar1[i]] - fLower[i]) / fHingeRange[i]);
+			    sum += fLambda[i] * val;
+			}
+		    }
+		    break;
+		}
+		case OP_LINEAR_SCALED: {
+		    if (clamp) {
+			for (int i = start; i < end; i++) {
+			    double v = Math.min(1.0, Math.max(0.0, (slotVals[fVar1[i]] - fScaleMin[i]) / fScaleRange[i]));
+			    sum += fLambda[i] * v;
+			}
+		    } else {
+			for (int i = start; i < end; i++) {
+			    sum += fLambda[i] * ((slotVals[fVar1[i]] - fScaleMin[i]) / fScaleRange[i]);
+			}
+		    }
+		    break;
+		}
+		case OP_SQUARE_SCALED: {
+		    if (clamp) {
+			for (int i = start; i < end; i++) {
+			    double x = slotVals[fVar1[i]];
+			    double v = Math.min(1.0, Math.max(0.0, (x * x - fScaleMin[i]) / fScaleRange[i]));
+			    sum += fLambda[i] * v;
+			}
+		    } else {
+			for (int i = start; i < end; i++) {
+			    double x = slotVals[fVar1[i]];
+			    sum += fLambda[i] * ((x * x - fScaleMin[i]) / fScaleRange[i]);
+			}
+		    }
+		    break;
+		}
+		case OP_PRODUCT_SCALED: {
+		    if (clamp) {
+			for (int i = start; i < end; i++) {
+			    double v = Math.min(1.0, Math.max(0.0, (slotVals[fVar1[i]] * slotVals[fVar2[i]] - fScaleMin[i]) / fScaleRange[i]));
+			    sum += fLambda[i] * v;
+			}
+		    } else {
+			for (int i = start; i < end; i++) {
+			    sum += fLambda[i] * ((slotVals[fVar1[i]] * slotVals[fVar2[i]] - fScaleMin[i]) / fScaleRange[i]);
+			}
+		    }
+		    break;
+		}
+		case OP_THRESHOLD_UNSCALED: {
+		    for (int i = start; i < end; i++) {
+			if (slotVals[fVar1[i]] >= fLower[i]) sum += fLambda[i];
+		    }
+		    break;
+		}
+		case OP_CATEGORY_UNSCALED: {
+		    for (int i = start; i < end; i++) {
+			if (slotVals[fVar1[i]] == fLower[i]) sum += fLambda[i];
+		    }
+		    break;
+		}
+		default: {
+		    for (int i = start; i < end; i++) {
+			sum += fLambda[i] * fallback[i].eval(values, cell, clamp);
+		    }
+		    break;
+		}
+		}
+	    }
+	    return sum;
 	}
     }
 

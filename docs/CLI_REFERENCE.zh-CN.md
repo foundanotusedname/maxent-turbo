@@ -155,4 +155,4 @@ maxent_help()
 
 ## 从源码构建发布包
 
-在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.9 或更高版本及 JDK 8 或更高版本。已有 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-turbo-cli-v2.1.0/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。
+在源码根目录运行 `python scripts/package_matrix_release.py`。构建需要 Python 3.9 或更高版本及 JDK 8 或更高版本。已有 CLI JAR 可通过 `--jar` 直接打包。输出为 `dist/maxent-turbo-cli-v2.2.0/` 及同名 ZIP。包内 `MANIFEST.sha256` 记录各文件的 SHA-256，ZIP 保存 POSIX 启动器的可执行权限。
