@@ -129,6 +129,16 @@ public final class ResumableProjectionTest {
             check(committed>0,"child committed a block before termination; log="+new String(Files.readAllBytes(log),StandardCharsets.UTF_8));
             process.destroyForcibly();check(process.waitFor(15,java.util.concurrent.TimeUnit.SECONDS),"child process terminated");
         } finally {if(process.isAlive())process.destroyForcibly();}
+        // Windows may take a few milliseconds after TerminateProcess to release the child's OS file lock.
+        Path lockFile=job.resolve(".projection.lock");
+        long lockDeadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while(Files.exists(lockFile)&&System.nanoTime()<lockDeadline) {
+            try(FileChannel ch=FileChannel.open(lockFile,StandardOpenOption.WRITE,StandardOpenOption.CREATE)) {
+                FileLock fl=ch.tryLock();
+                if(fl!=null){fl.release();break;}
+            } catch(IOException|OverlappingFileLockException ignored){}
+            Thread.sleep(25);
+        }
         Map<String,Object> resumed=run(request);check(((Number)resumed.get("reusedBlocks")).intValue()>0,"strong-kill checkpoint reuse");
         String resumedHash=FilesEx.sha256(output(request,"current","binary","mxe"));
         Map<String,Object> clean=Json.object(Json.parse(Json.stringify(request)));clean.put("outputDirectory",f.root.resolve("clean").toString());run(clean);

@@ -38,7 +38,7 @@
 
 BIL 与命中缓存的 ASC 输入生成的 ASC 文件逐字节一致。GRD 中的 float 预测与 ASC 数字比较，最大绝对差小于 `5.1e-7`，符合本轮 ASC 输出的文本舍入精度。不同机器、模型特征数、数据量和存储条件可能有不同的耗时比例，这些结果不用于推断统一的实际业务加速倍数。
 
-实际命令见 [timings.json](../analysis/inference/timings.json)，校验及摘要见 [summary.json](../analysis/inference/summary.json)。
+实际命令与校验摘要保存在本地运行目录（`analysis/inference/timings.json`、`analysis/inference/summary.json`，未纳入 Git）。
 
 ## 3. 瓶颈一：GRD/BIL 无缓冲的逐字节读写
 
@@ -151,4 +151,4 @@ double val = grid.eval(i, j); // 更新最小/最大值
 
 ASC 文本输出的逐数值格式化也值得后续处理。它通过 `PrintWriter` 的字符输出链写出，不能与 GRD 的底层单字节文件写出混为一谈。首次 ASC 缓存生成、MXE 解压、NODATA 稀疏程度以及 PNG/MESS 等附加产物，应在真实业务计时中分别计量。
 
-原始 HPROF 文本、命令、合成数据、输出与采样解析均位于 [analysis/inference](../analysis/inference/)。本轮完成 14 次独立投影运行（含 3 次采样），另有 10 项输出一致性/数值检查。当前结果说明原版瓶颈，未声称已获得源码优化后的加速。
+原始 HPROF 文本、命令、合成数据、输出与采样解析均保存在本地目录 `analysis/inference/`（未纳入 Git）。本轮完成 14 次独立投影运行（含 3 次采样），另有 10 项输出一致性/数值检查。当前结果说明原版瓶颈，未声称已获得源码优化后的加速。

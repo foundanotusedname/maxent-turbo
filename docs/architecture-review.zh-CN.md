@@ -82,7 +82,7 @@ flowchart TD
 
 **代码事实：** [Utils.fatalException():269](../upstream/Maxent/density/Utils.java#L269) 调用 `System.exit(1)`；`ParamsPre` 的部分路径也直接退出。反方向的问题是 `Runner.start()` 中大量校验错误只显示消息并 `return`，而主入口没有明确的失败结果可用于映射退出码。
 
-**实测缺陷：** 在无界面模式下指定不存在的输出目录，stderr 为 `Error: Output directory does not exist`，退出码为 **0**。复现命令及输出见 [error-behavior.json](../analysis/error-behavior.json)。
+**实测缺陷：** 在无界面模式下指定不存在的输出目录，stderr 为 `Error: Output directory does not exist`，退出码为 **0**（本地复现记录：`analysis/error-behavior.json`）。
 
 **候选改法：** 计算和输入层通过有类型的异常或明确失败结果报告问题；CLI 边界设置退出码，GUI 边界呈现消息，Java API 将失败交给调用方处理。这一项可作为范围较小的首个修复，但需要先确定错误分类与兼容策略。
 
@@ -154,4 +154,4 @@ flowchart TD
 - 已复现缺少输出目录时错误退出码为 0；尚未修复。
 - 没有修改官方业务源码；没有安装 JDK、迁移构建工具、执行 GUI 操作或进行真实数据性能剖析。
 
-可复查文件：[运行记录](../analysis/baseline-runs.json)、[基线断言](../analysis/baseline-checks.json)、[并行诊断](../analysis/parallel-diagnostics.json)、[错误行为](../analysis/error-behavior.json)、[字节码结构](../analysis/selected-class-structure.json)。
+可复查文件：[基线断言](../analysis/baseline-checks.json)、[字节码结构](../analysis/selected-class-structure.json)（含本机绝对路径的本地运行记录：`analysis/baseline-runs.json`、`analysis/parallel-diagnostics.json`、`analysis/error-behavior.json`，未纳入 Git）。

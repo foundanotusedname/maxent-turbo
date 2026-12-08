@@ -23,8 +23,13 @@ __pycache__/
 # Runtime jobs and logs
 .maxent-jobs/
 *.log
+*.jfr
 hs_err_pid*.log
 outputs/
+
+# Manuscript drafts and local paper-submission benchmarks (kept locally only).
+/paper/
+/benchmarks/
 
 # Editor and OS files.
 .idea/

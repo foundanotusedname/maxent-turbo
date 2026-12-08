@@ -64,6 +64,6 @@ $LASTEXITCODE
 
 ## 独立推理计时与采样
 
-后续针对生成适生区的分析保存在 `inference/`。它使用已有模型和 512×512 合成栅格，直接调用 `density.Project`，包含 ASC/MXE/GRD 输出以及等值 BIL 输入对照。命令及计时见 [timings.json](inference/timings.json)，输出校验见 [summary.json](inference/summary.json)，HPROF 栈与采样统计见 [profiles-summary.json](inference/profiles-summary.json)。这些计时包含每次 JVM 启动成本，仅用于定位原版实现的开销。
+后续针对生成适生区的分析保存在本地 `analysis/inference/`（未纳入 Git）。它使用已有模型和 512×512 合成栅格，直接调用 `density.Project`，包含 ASC/MXE/GRD 输出以及等值 BIL 输入对照。命令及计时记录在本地 `inference/timings.json`，输出校验记录在 `inference/summary.json`，HPROF 栈与采样统计记录在 `inference/profiles-summary.json`。这些计时包含每次 JVM 启动成本，仅用于定位原版实现的开销。
 
 结论及限制详见 [推理性能分析](../docs/inference-performance-review.zh-CN.md)。

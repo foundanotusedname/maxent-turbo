@@ -473,11 +473,6 @@ public class GetIniValueParser extends Object {
         }
     }
 
-    /**
-    * clean up
-    */
-    protected void finalize() throws IOException {
-        saveFile();
-    }
-
+    // Do not write back from finalize(): read-only .grd header parsing must never
+    // mutate input files on disk during garbage collection.
 }

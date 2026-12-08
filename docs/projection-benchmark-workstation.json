@@ -17,7 +17,6 @@
     "META-INF/licenses/license-summary.txt"
   ],
   "projection_reference_e1a": {
-    "benchmark_script": "../benchmarks/softwarex/e1_cross_impl.py",
     "maxent_3_4_4_jar_sha256": "4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e",
     "grid_pixels": [
       8400,
@@ -73,7 +72,6 @@
     }
   },
   "shared_scenario_e3": {
-    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
     "grid_pixels": [
       8400,
       8400
@@ -188,7 +186,6 @@
     ]
   },
   "global_memory_e6": {
-    "benchmark_script": "../benchmarks/softwarex/e6_e9_bench.py",
     "grid_pixels": [
       43200,
       21600
@@ -230,7 +227,6 @@
     ]
   },
   "forced_stop_recovery_e9": {
-    "benchmark_script": "../benchmarks/softwarex/e6_e9_bench.py",
     "method": "Randomized taskkill /F /T followed by resume. Artifact SHA-256 compared with an uninterrupted run.",
     "grid_pixels": [
       512,
@@ -308,7 +304,6 @@
     ]
   },
   "single_member_ablation_e2": {
-    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
     "grid_pixels": [
       8400,
       8400
@@ -420,7 +415,6 @@
     ]
   },
   "feature_complexity_e5": {
-    "benchmark_script": "../benchmarks/softwarex/e2_e5_bench.py",
     "grid_pixels": [
       8400,
       8400

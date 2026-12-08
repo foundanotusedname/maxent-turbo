@@ -8,12 +8,12 @@
 
 | 文件 | 用途 |
 |---|---|
-| [maxent-round1.jar](../build/maxent-round1.jar) | 可运行 Java 8 JAR，保留 GUI 与 `density.Project` 入口 |
-| [maxent-round1-development.zip](../build/delivery/maxent-round1-development.zip) | 可独立解压构建的源码、测试、脚本、上游快照、原发行文件、补丁和最终验证证据 |
-| [maxent-round1-upstream.patch](../build/delivery/maxent-round1-upstream.patch) | 相对于保留上游源码的五个修改文件与一个新增文件，可用 `git apply` 应用 |
-| [SHA256SUMS](../build/delivery/SHA256SUMS) | JAR、补丁、开发包的外部校验值；开发包内部另有逐文件 `MANIFEST.sha256` |
+| `build/maxent-round1.jar`（本地构建产物） | 可运行 Java 8 JAR，保留 GUI 与 `density.Project` 入口 |
+| `build/delivery/maxent-round1-development.zip`（本地归档） | 可独立解压构建的源码、测试、脚本、上游快照、原发行文件、补丁和最终验证证据 |
+| `build/delivery/maxent-round1-upstream.patch`（本地归档） | 相对于保留上游源码的五个修改文件与一个新增文件，可用 `git apply` 应用 |
+| `build/delivery/SHA256SUMS`（本地归档） | JAR、补丁、开发包的外部校验值；开发包内部另有逐文件 `MANIFEST.sha256` |
 | [实现说明](round-one-implementation.zh-CN.md) | 兼容策略、修改边界、预测工作状态与块接口 |
-| [最终验收记录](../analysis/round1/acceptance-final.json) | 构建、回归与测量结果的机器可读汇总 |
+| `analysis/round1/acceptance-final.json`（本地归档） | 构建、回归与测量结果的机器可读汇总 |
 
 交付 JAR 的 SHA-256：
 
@@ -33,13 +33,13 @@ dfb9c414104acd88adf2ec1d2d4e2e134bdac6cc9087d636893d126f8e23fdb1
 
 本轮使用流缓冲聚合 I/O，没有另写整行解码器。第一轮已有调用方持有的块输入、有效性掩码、预测/clamping 输出数组与独立 scratch 状态；线程池、调度器和并行扫描留到第二轮。
 
-生产源码相对于 161 个基础文件只修改五个文件，新增 `PredictionKernel.java`，其余 156 个文件保持相同。修改清单与哈希见 [production-changes.json](../analysis/round1/production-changes.json)。其中 `Extractor.java` 的四处 float 背景存储改为 double 是必要的构建修复：上游定义与调用不一致，发行字节码已经使用 double。原版源码对照也只在临时构建副本应用同样修复，上游快照保持原样。
+生产源码相对于 161 个基础文件只修改五个文件，新增 `PredictionKernel.java`，其余 156 个文件保持相同（本地修改清单与哈希：`analysis/round1/production-changes.json`）。其中 `Extractor.java` 的四处 float 背景存储改为 double 是必要的构建修复：上游定义与调用不一致，发行字节码已经使用 double。原版源码对照也只在临时构建副本应用同样修复，上游快照保持原样。
 
 原版 SHORT 解码历史行为与 BIL 元数据读取器的资源管理问题保留，详见实现说明。第一轮没有将这些历史问题混入数值兼容优化。
 
 ## 正确性与构建证据
 
-[最终回归报告](../analysis/round1/regression-20261111-000420/report.json)记录 369 条命令，**122 个精确对照用例全部通过**。每个场景运行原始发行 JAR、独立原版源码构建和优化版。
+本地最终回归报告（`analysis/round1/regression-20261111-000420/report.json`）记录 369 条命令，**122 个精确对照用例全部通过**。每个场景运行原始发行 JAR、独立原版源码构建和优化版。
 
 | 验证 | 结果与覆盖 |
 |---|---|
@@ -54,11 +54,11 @@ dfb9c414104acd88adf2ec1d2d4e2e134bdac6cc9087d636893d126f8e23fdb1
 
 文件比较只规范化 GRD 的 `Created=` 时间字段，其余输出按字节相等；预测探针按 float 位模式/序列摘要比较，不设置数值容差。上述覆盖是有限的兼容性证据，不代表已经穷尽所有模型、栅格组合或训练流程。
 
-[优化构建记录](../build/optimized/build-report.json)、[独立构建记录](../build/repro/build-report.json)与[原版源码构建记录](../build/original/build-report.json)保留编译器、资源、源码哈希及测试输出。独立审查已通过 A/B 的范围与代码质量审查，以及 C 的范围、代码质量和最终证据审查。
+本地构建记录（`build/optimized/build-report.json`、`build/repro/build-report.json` 与 `build/original/build-report.json`）保留编译器、资源、源码哈希及测试输出。独立审查已通过 A/B 的范围与代码质量审查，以及 C 的范围、代码质量和最终证据审查。
 
 ## 优化前后测量
 
-[完整基准报告](../analysis/round1/benchmark-20261111-001911/report.json)包含 **36 次计时运行、12 次排除在统计外的热身、6 次单独的 HPROF 采样**。每项取三组原版/优化版交错运行的中位数；计时运行不加载 HPROF。
+本地完整基准报告（`analysis/round1/benchmark-20261111-001911/report.json`）包含 **36 次计时运行、12 次排除在统计外的热身、6 次单独的 HPROF 采样**。每项取三组原版/优化版交错运行的中位数；计时运行不加载 HPROF。
 
 测量使用相同编译器构建的原版源码对照与优化版，运行于同一真实 Java 8 JVM，每次启动新进程，`-Xms32m -Xmx256m`。输入是确定生成的 512×512 栅格、两个连续变量、15 条特征记录，其中 13 条权重非零。所有像元有效；测量没有写出 clamping 图，除明确关闭 clamping 的场景外保持 clamping 开启。
 
@@ -88,7 +88,7 @@ dfb9c414104acd88adf2ec1d2d4e2e134bdac6cc9087d636893d126f8e23fdb1
 
 ## 热点变化与第二轮依据
 
-[采样汇总](../analysis/round1/final-hotspots.json)由最终六份 HPROF 的完整调用栈统计：
+本地采样汇总（`analysis/round1/final-hotspots.json`）由最终六份 HPROF 的完整调用栈统计：
 
 | 热点 | 原版样本 | 优化后样本 | 解释 |
 |---|---:|---:|---|
@@ -122,6 +122,6 @@ py scripts/package.py
 
 构建脚本可用 `--javac`、`--java` 指定工具链，详见[脚本说明](../scripts/README.md)。开发包解压后可重建，不需要访问网络；重新测量会产生与本机不同的耗时和工作集。
 
-原发行来自用户提供的 `F:/download/maxent.zip`，保留的 JAR SHA-256 为 `4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e`。源码采用保留的固定提交 `963d0114e05a39f92f832dfbe800c22442d9d8a6`，见[来源记录](../upstream/provenance.json)。工具链来自本机已安装的 JetBrains JBR 21.0.6 与 Oracle JRE 8u481，没有安装或下载工具链；版本、来源、七个工具链文件的校验值及机器信息见 [environment.json](../analysis/round1/environment.json)。
+原发行 JAR SHA-256 为 `4c856e55412f70c5597b03cf9aaaf27e0782e0921f937262273b68bdcb8fee5e`。源码采用保留的固定提交 `963d0114e05a39f92f832dfbe800c22442d9d8a6`，见[来源记录](../upstream/provenance.json)。工具链来自本机已安装的 JetBrains JBR 21.0.6 与 Oracle JRE 8u481，没有安装或下载工具链；版本、来源、七个工具链文件的校验值及机器信息记录在本地 `analysis/round1/environment.json`。
 
 早期 `benchmark-20261110-163008` 监控到了 Oracle PATH 包装器且早于最终兼容修复，已明确作废，不用于任何最终结果。

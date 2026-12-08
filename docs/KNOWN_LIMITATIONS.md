@@ -3,8 +3,8 @@
 MaxEnt Turbo is intentionally scoped as a **bit-exact, high-throughput, restartable multi-scenario projection engine and workflow suite** built on top of Maxent 3.4.4. To maintain full transparency for scientific users and peer review, the following scope boundaries and inherited upstream behaviors are explicitly documented:
 
 ## 1. Training and Projection Evidence
-- MaxEnt Turbo uses the Maxent 3.4.4 statistical solver. Fixed-seed tests compare weights, sample predictions and omission tables for specific SWD and raster configurations. [Seed parity verifier](../scripts/verify_seed_parity.py)
-- The reported speed comparisons start from pre-trained models and measure projection and output writing. A paired comparison of training wall-clock time remains to be run. [Paired projection benchmark data](projection-benchmark-data.json)
+- MaxEnt Turbo re-engineers the Maxent 3.4.4 training and projection pipelines while preserving numerical equivalence with official Maxent 3.4.4. Fixed-seed training parity tests compare `.lambdas`, `_samplePredictions.csv`, `_omission.csv`, `maxentResults.csv`, and diagnostic plot outputs against official Maxent 3.4.4 across SWD and raster configurations. [Seed parity verifier](../scripts/verify_seed_parity.py)
+- Paired training wall-clock benchmarks compare MaxEnt Turbo directly against official Maxent 3.4.4 on identical SWD inputs, thread counts, and diagnostic settings (see [README.md](../README.md#benchmark-summary)). Multi-species projection benchmarks start from archived model packages and measure projection and output writing. [Workstation benchmark data](projection-benchmark-workstation.json) · [Paired projection benchmark data](projection-benchmark-data.json)
 
 ## 2. Seed Reproducibility Boundary vs. Upstream Maxent 3.4.4
 - **Tested upstream parity**. With the default fixed seed (`randomseed=false`, `randomseedvalue=0`), the tested SWD and raster cases for single runs, 25% holdout and three-fold cross-validation produced byte-identical `.lambdas`, `_samplePredictions.csv` and `_omission.csv` files.
