@@ -1,67 +1,78 @@
 # MaxEnt Turbo (`maxent-turbo`)
 
-[English](README.md) · [下载 v2.2.0](https://github.com/foundanotusedname/maxent-turbo/releases/tag/v2.2.0)
+[English](README.md) · [版本发布](https://github.com/foundanotusedname/maxent-turbo/releases) · [CI 状态](https://github.com/foundanotusedname/maxent-turbo/actions/workflows/ci.yml)
 
-**MaxEnt Turbo (v2.2.0)** 是一款面向物种分布建模（SDM）的高性能 GeoTIFF 矩阵投影引擎与多接口工具套件，在有界内存和无需 GDAL 的前提下，可将多物种投影并直接按阈值二值化，速度较官方 **Maxent 3.4.4** 提升可达 **36.5 倍**且保持输出文件相同哈希。本项目基于未修改的 Maxent 3.4.4 统计求解器独立衍生（MIT 许可证，*与原版作者无隶属关系*），提供开箱即用的 Windows 桌面端、CLI、Python SDK 与 R 接口。
+**MaxEnt Turbo** 是一款兼容 **Maxent 3.4.4** 的高性能物种分布建模（SDM）引擎与多接口工具套件。本项目基于 Maxent 3.4.4 独立重构衍生（MIT 许可证，*与原版 Maxent 作者无隶属关系*），在保持与官方 Maxent 3.4.4 **严格数值等价**的前提下，实现**模型训练最高超 11 倍提速（实测 6.6×–11.2×）**，以及**多物种 GeoTIFF 矩阵投影较传统串行 GeoTIFF/ASC 管线最高 36.5 倍提速**，并在有界内存、免 GDAL 的条件下支持直接阈值二值化，提供开箱即用的 Windows 桌面端、JSON/NDJSON CLI、Python SDK 与 R 接口。
 
-## v2.2.0 核心升级
+## 软件功能概览
 
-- **零分配无损训练引擎（较官方 3.4.4 提速 6.6×–11.2×）**：消除 `SortedFeatureGenerator` / `ThrFeatureGenerator` / `HingeFeatureGenerator` 热循环中的临时对象分配并跨模型复用单变量指标（`SharedOneVarMetrics`），将 GC 回收总量骤降 **73×–231×**（单线程完整诊断 `153.3 GiB` → `0.66 GiB`，较官方提速 **7.83×**；4 物种 × 3 折快速模式较官方提速 **11.15×**、较 v2.1.0 提速 **3.22×**），同时保持 `.lambdas`、CSV、`plots/*.dat` 与 `plots/*.png` **100% SHA-256 逐字节一致**。
-- **扁平化多核训练调度（8 核利用率由 ~50% 提升至 ~100%）**：以物种级扁平优先级调度队列、模型内 `ForkJoinPool` 协同计算以及统一的 `replicatedProfiles` 线程池替代旧版嵌套栅栏等待，将 8 核平均核心占用率提升至 `8.17/8`，4 物种 × 3 折完整诊断耗时较 v2.1.0 缩短 **6.42×**（`490.4 s` → `76.4 s`）。
-- **计算量加权进度、首波校准平滑 ETA 与诊断项独立开关**：训练进度按主训练/刀切法/响应曲线实际算力加权统计，引入首波并发完成后再锁定 EMA 速率的预热机制（消除 ETA 初期虚高与回跳），并在桌面端开放刀切法检验、响应曲线、诊断图表的独立开关。
-- **SoA 投影内核与双缓冲条带流水线**：矩阵投影引入数组结构体编译内核（`CompiledBufferProgram`）与双缓冲条带解码/并行压缩调度，在 `3000×3000` 多情景 4 物种 × 3 折基准上较 v2.1.0 再提速 **1.30×**（`34.7 s` → `26.6 s`），`16/16` GeoTIFF 保持 SHA-256 与 0 比特像元完全一致。
-- **并发安全与内存即时释放加固**：修复多线程日志/正则化格式化竞态与 `PlotBox` 静态调色板共享竞态，并在主模型与贡献度计算完成后立即释放 `FeaturedSpace` 优化期缓存。
+### 1. 高速、数值等价的模型训练与诊断
+- **低分配特征计算与单变量指标共享**：消除特征生成热循环中的临时对象分配并跨模型复用单变量指标，大幅降低训练期 JVM GC 开销；在原版确定性模式下，产出与官方 Maxent 3.4.4 逐字节一致的结果（`.lambdas`、`_omission.csv`、`_samplePredictions.csv`、`_sampleAverages.csv`、`maxentResults.csv`、`plots/*.dat` 与 `plots/*.png`）。
+- **扁平化多核训练调度**：采用物种/折级扁平优先级队列与模型内并行协同计算，消除嵌套折间阻塞，在主训练、刀切法与响应曲线阶段充分释放多核 CPU 算力。
+- **训练与出图解耦、诊断项按需开关**：训练阶段默认关闭旧内核 `.mxe` 栅格写出（`outputgrids=false`），输出结构化的可复用模型包（`.lambdas`、`model.json`、归档阈值表与统计诊断）；支持按需独立开关刀切法检验（Jackknife）、响应曲线与诊断图表，并提供按计算量加权的进度与平滑 ETA 估计。
+- **确定性随机种子**：在原版确定性模式（单次运行、留出法与交叉验证、`randomseed=false`）下与官方 Maxent 3.4.4 保持字节级一致，并将固定种子（`randomseedvalue`）的可复现抽样扩展至 `bootstrap` 与 `subsample` 重复实验。
 
-## 性能实测
+### 2. 多情景 GeoTIFF 矩阵投影与直接二值化
+- **纯 Java 原生栅格读写（无需 GDAL/JNI）**：直接使用 Java 8+ 字节码流式读取 GeoTIFF / BigTIFF（`> 4 GiB`，支持未压缩、Deflate 含预测器 1/2/3 与 LZW，兼容 Chunky 与单波段 Planar 布局），并原生透明支持 `.asc`、`.grd`、`.bil`（含 `.prj` 坐标系）与 `.mxe` 输入，统一写出 ArcGIS/QGIS 直接可读的 Deflate 压缩 GeoTIFF（见[支持格式与限制](docs/KNOWN_LIMITATIONS.md#5-pure-java-geotiff-codec-scope)）。
+- **跨物种共享解码与有界内存**：同一情景的环境栅格条带在内存中仅解码一次，在显式 `memoryBudgetMiB` 内存上限内跨全部物种与重复成员复用解压数据与联合 NoData 掩膜，并结合数组结构体（SoA）编译预测内核、双缓冲读写与并行分块压缩提升吞吐。
+- **内存内直接多阈值二值化**：在投影遍历期间直接完成适生/非适生分类，无需先落盘中间 Float32 或 ASC 栅格，也无需外部 GIS/R/Python 二次阈值分割。支持单次遍历同时输出多套阈值规则（`p10`、`maxss`、`mtp`、`eqss` 或自定义数值阈值）及可选连续图（`mean`、`std`、`member`、`clamping`），自动按输出尺度（`cloglog`、`logistic`、`raw`、`cumulative`）匹配归档阈值，支持 UInt8（`0/1/255`）与兼容旧流程的 UInt16（`0/10000/65535`）两种格式，并支持按情景覆写产物集合——包括仅分配 1 字节 UInt8 通道、零 Float32 写盘的**纯二值**情景（见[阈值规则说明](docs/THRESHOLD_RULES.zh-CN.md)）。
 
-| 全流程实测场景 | 官方 Maxent 3.4.4 | MaxEnt Turbo（v2.0.5 基准） | 提升效果 |
-| --- | ---: | ---: | --- |
-| **4 物种批量建模 + 投影 + 直接二值化**（4 物种 × 3 折交叉验证，`8400×8400` 12 层气候栅格，8 核；均值 + P10 二值图） | `22 分 5 秒`（`1,325 秒`，峰值 `1,832 MiB` 内存） | **`3 分 55 秒`**（`235 秒`：建模 `180 秒` + 投影 `55 秒`，峰值 `723 MiB` 内存） | **全流程提速 5.6 倍**（仅投影与导出 **21.9 倍**）；**峰值内存降为 1/2.5**；12/12 模型权重哈希与 8/8 GeoTIFF 逐位 0 差异 |
-| **4 物种批量建模 + 纯二值直出模式**（跳过连续图，直接输出 4 张 P10 二值 GeoTIFF） | `22 分 5 秒`（`1,325 秒`） | **`3 分 35 秒`**（`215 秒`：建模 `180 秒` + 直出二值 `35 秒`，峰值 `723 MiB` 内存） | **全流程提速 6.2 倍**（仅投影与二值化 **34.0 倍**）；4 张 Deflate L6 二值 GeoTIFF 总计仅 **1.57 MiB**（均值约 `413 KB`/张） |
-| **10 物种 × 双情景全流程（批量建模 + 当前/未来投影与二值化）**（30 个模型、40 张 GeoTIFF，`8400×8400` 12 层，8 核） | — | **`11 分 1 秒`**（`661 秒`：建模 `433 秒` + 双情景投影 `228 秒`，峰值 `758 MiB` 内存） | 一条流程连续完成 10 物种建模与 20 张连续图 + 20 张二值图产出，峰值内存全程低于 **760 MiB** |
-| **全球 1 公里网格（9.33 亿像元）与断电续算**（`43200×21600`，4 核） | — | **`2 分 16 秒`**（峰值 `488 MiB` 内存） | **512 MiB** 内存预算内稳定完成；**30/30 次**强制中止后均无损续算、输出哈希完全一致 |
+### 3. 独立模型推理、断点续算与多接口生态
+- **独立推理与历史模型迁移**：无需重新训练即可直接加载模型归档包，或通过 `model-import` 导入已有 Maxent 3.4.4 输出目录与独立 `.lambdas` 权重文件，投影至任意新环境情景。
+- **分块级断点续算与秒级取消**：按窗口落盘检查点，并支持基于块级或整文件 SHA-256 的输入核验，作业意外中断后可从已提交块无损续算；内置低开销内存取消机制，覆盖审计、归档、读块与调度各阶段，并在 Windows 下支持整棵子进程树清理。
+- **四大接口共用同一套计算引擎**：
+  - **Windows 桌面端（中 / 英文便携包）**：Windows x64 免安装便携包，内置 OpenJDK 21 运行时并自适应高分屏，涵盖模型训练、栅格目录自动联动加入 `current` 情景、情景独立勾选与输出模式覆写（`连续 + 二值` / `仅连续` / `仅二值`）、独立推理、预检、实时 ETA/日志流与强制终止清理（见[桌面端指南](docs/DESKTOP.zh-CN.md)）。
+  - **命令行 CLI（`bin/maxent` 与 `bin/maxent.bat`）**：提供标准 UTF-8 JSON/NDJSON 输出与规范退出码（`0`/`1`/`2`/`3`），涵盖 `train-archive`、`model-import`、`model-inspect`、`model-verify`、`preflight`、`matrix-plan`、`matrix-project`、`submit`、`status`、`cancel`、`resume`、`artifacts`、`cleanup`，并保留 `density.Project` 类调用兼容（见 [CLI 与 SDK 参考](docs/CLI_REFERENCE.zh-CN.md)）。
+  - **Python SDK（`maxent-matrix`）**：支持以字典、Pydantic 模型或 JSON 文件提交矩阵投影任务，提供流式 NDJSON 进度回调与 `.to_rasterio()` 直接读写（见 [python/](python/)）。
+  - **R 接口（`maxentturbo`）**：无需 `rJava` 的进程隔离封装，支持模型训练、导入与核验、矩阵投影、异步作业管理、`sf` 样点输入及 `terra::SpatRaster` 原生互操作（见 [R 接口指南](r/README.md)）。
 
-> **零偏差精度与多物种投影扩展性**：训练模型与投影栅格均与官方 Maxent 3.4.4 保持严格一致（12/12 `.lambdas` SHA-256 相同、3,483 万有效像元及 50 组随机模型 `0` 比特差异、6/6 固定种子训练逐字节一致、Windows/Linux CI 摘要一致）。单独在多物种投影阶段，Turbo 较传统串行流程提速可达 **36.5 倍**（含封存 **29.2 倍**），并在 **14 分 19 秒**内以 `691 MiB` 内存完成 **64 物种（128 张 GeoTIFF）**投影（16 物种测试中源栅格读取减少 **93.8%**）。详细实测记录：[工作站实测 JSON](docs/projection-benchmark-workstation.json) · [矩阵投影报告](docs/performance-matrix.zh-CN.md) · [四物种对照报告](docs/performance-bounded.zh-CN.md)。
+## 精度保证与性能实测
 
-## 核心特性
+### 数值一致性与可复现性
+- **训练阶段 vs. 官方 Maxent 3.4.4**：在原版确定性模式下，`.lambdas`、`_omission.csv`、`_samplePredictions.csv`、`_sampleAverages.csv`、`maxentResults.csv`、`plots/*.dat` 及 `plots/*.png` 与官方 Maxent 3.4.4 **100% SHA-256 逐字节一致**（经单折、5 折交叉验证、4 物种 × 3 折交叉验证及 CI 6 组固定种子回归用例验证）。
+- **投影阶段 vs. 官方 Maxent 3.4.4**：同格式 `.asc` 与 `.mxe` 产物与官方保持相同 SHA-256 文件哈希；GeoTIFF 产物（官方 3.4.4 不原生输出 GeoTIFF）与官方 3.4.4 预测值相比 **float32 逐位 0 差异、NoData 掩膜 0 差异**（经真实物种 `8400×8400` 网格 3,483 万有效像元核验，以及 CI 中 4 种输出尺度 + 50 组随机模型相对官方 3.4.4 与独立 NumPy 参考实现的双重验证）。
+- **跨平台与断点续算确定性**：Windows 与 Ubuntu（Java 8 / 21）、不同线程数与内存预算下的预测组合摘要完全一致；**30/30 次**随机强制中止恢复测试（`512×12288` 网格、48 块、2 模型 × 2 产物）续算结果与连续运行 SHA-256 完全相同。
 
-### 高性能矩阵投影与直接二值化
+### 性能基准摘要
 
-- **直接多阈值二值化（Direct Binarization）**：投影计算期间在内存中直接完成适生/非适生二值划分，无需先落盘 Float32/ASC 中间栅格或再借助 GIS/R/Python 二次阈值分割。支持**纯二值模式**（相比官方 ASC 最高提速 **9.4×**，`8400×8400` Byte 产物经 Deflate L6 压缩 **99.3%** 仅 `464,620 字节`），也支持在单次遍历中同时输出多套阈值二值图（`p10`、`maxss`、`mtp`、`eqss` 或固定数值阈值）及可选连续图（`mean`、`std`、`member`、`clamping`）。引擎会自动按当前 `outputScale`（`cloglog`、`logistic`、`raw`、`cumulative`）解析归档 `maxentResults.csv` 中的对应阈值，写出 UInt8（`0/1/255`）或兼容传统的 UInt16（`0/10000/65535`）GeoTIFF，并在 `matrix.json` 中记录精确的 `threshold_value` 与 `suitable_cells` 像元统计（见[阈值规则说明](docs/THRESHOLD_RULES.zh-CN.md)）。
-- **纯 Java 原生 GeoTIFF / BigTIFF 与传统栅格读写**：直接以 Java 8+ 字节码流式读取未压缩、Deflate（含预测器 2/3）与 LZW 压缩的 GeoTIFF / BigTIFF（`> 4 GiB`，兼容 Chunky 与单波段 Planar 布局），并原生透明支持 `.mxe`、`.asc`、`.grd`、`.bil`（含 `.prj` 坐标系）输入，统一写出 ArcGIS/QGIS 原生可读的 Deflate GeoTIFF，无需安装 GDAL/JNI（见[支持格式说明](docs/KNOWN_LIMITATIONS.md#5-pure-java-geotiff-codec-scope)）。
-- **跨物种共享解码、双缓冲与有界内存**：每个情景的环境栅格条带仅解码一次，在 `memoryBudgetMiB` 预算内跨物种与重复成员复用解压块及联合 NoData 掩膜，并以双缓冲与并行分块压缩跑满多核。
+#### 模型训练（与官方 Maxent 3.4.4 同条件直测）
+测试环境：8 核 / 16 线程 Windows 工作站，12 个环境变量，SWD 背景点，OpenJDK 21：
 
-### 多接口生态与桌面端
+| 训练负载 | 官方 Maxent 3.4.4 | MaxEnt Turbo | 加速比 | 一致性核验 |
+| --- | ---: | ---: | ---: | --- |
+| 1 物种 × 1 折，完整诊断（1 线程） | `265.0 秒` | **`33.8 秒`** | **7.8×** | 100% SHA-256（`.lambdas`、CSV、24/24 `.dat`、53/53 `.png`） |
+| 1 物种 × 5 折交叉验证，完整诊断（8 线程） | `232.5 秒`（均值 `4.4/8` 核） | **`35.0 秒`**（均值 `8.15/8` 核） | **6.6×** | 100% SHA-256（5/5 `.lambdas`、CSV、144/144 `.dat`、318/318 `.png`） |
+| 4 物种 × 3 折交叉验证，快速模式（8 线程，关闭诊断） | `138.2 秒` | **`12.4 秒`** | **11.2×** | 100% SHA-256（12/12 `.lambdas`、CSV、`maxentResults.csv`） |
 
-- **桌面端 (`MaxEnt Turbo GUI v2.2.0`)**：Windows x64 便携包内置 OpenJDK 21 运行时并自适应高分屏，支持无 `.mxe` 训练流程、刀切法/响应曲线/图表独立开关、加权平滑 ETA、训练目录自动联动加入 `current` 情景、情景独立勾选与输出模式覆写（`连续 + 二值` / `仅连续` / `仅二值`）、独立模型推理、预检、可选跳过源栅格审计、无卡顿实时日志与进程树级取消清理（见[桌面端指南](docs/DESKTOP.zh-CN.md)）。
-- **JSON / NDJSON CLI**（`bin/maxent` 与 `bin/maxent.bat`）：提供 `train-archive`、`model-import`、`preflight`、`matrix-plan`、`matrix-project --progress-events`、`submit`、`status`、`cancel`、`resume`、`artifacts`，并兼容原版 `density.Project`（见 [CLI 与 SDK 接口](docs/CLI_REFERENCE.zh-CN.md)）。
-- **Python SDK (`maxent-matrix`)**：提供类型化请求、流式 NDJSON 进度回调及 `.to_rasterio()` 直接互操作（见 [python/](python/)）。
-- **R 接口 (`maxentturbo`)**：无需 `rJava` 的进程隔离封装，支持模型训练、矩阵投影、持久化作业、`sf` 样点输入及 `terra::SpatRaster` 原生读写（见 [R 接口指南](r/README.md)）。
+#### 矩阵投影与有界内存扩展性
+测试环境：8 核 / 16 线程 Windows 工作站（完整记录见 [工作站实测 JSON](docs/projection-benchmark-workstation.json) · [四物种对照报告](docs/performance-bounded.zh-CN.md) · [矩阵投影报告](docs/performance-matrix.zh-CN.md)）：
 
-### 独立推理、可复现与断点容错
+| 投影负载 | 对照基线 / 内存预算 | MaxEnt Turbo | 实测结果 |
+| --- | --- | ---: | --- |
+| **4 物种 × 3 折多物种投影**（`8400×8400`，12 层，8 核；mean + std + binary UInt16 GeoTIFF） | 传统串行 GeoTIFF→ASC→Maxent 3.4.4→UInt16 GeoTIFF 管线（`4,568 秒`） | **`125 秒`**（峰值 `< 768 MiB`） | 投影环节提速 **36.5×**（含模型封存 **29.2×**）；12/12 张图逐像元与掩膜完全一致 |
+| **64 物种 × 3 折共享情景投影**（`8400×8400`，12 层，8 核；128 张 GeoTIFF） | `768 MiB` 内存预算 | **`14 分 19 秒`**（峰值 RSS `691 MiB`） | 64 物种仅解码 1 遍环境条带（16 物种测试中压缩源读取量较独立作业减少 **93.8%**） |
+| **全球 30 角秒网格有界内存测试**（`43200×21600`，9.33 亿像元，2 层合成 Deflate 栅格，4 核；2 张 GeoTIFF） | `512 MiB` 内存预算 | **`2 分 16 秒`**（峰值 RSS `488 MiB`） | 在 `512 MiB` 预算内稳定完成；`512`–`3072 MiB` 各预算输出 SHA-256 完全一致 |
 
-- **独立模型推理与历史模型迁移**：可直接载入已归档模型包，或通过 `model-import` 导入现有 Maxent 3.4.4 训练目录与独立 `.lambdas` 文件，无需重新训练即可投影至新环境情景。
-- **科学可复现性**：在原版确定性模式（单次运行、留出法与交叉验证、`randomseed=false`）下与 Maxent 3.4.4 保持字节级一致，并将固定种子（`randomseedvalue`，默认 `0`）的确定性抽样扩展至 `bootstrap` 与 `subsample` 重复实验。
-- **分块级断点恢复**：按窗口落盘检查点并附带源压缩块 SHA-256 摘要校验，遇到断电或强制中断可从已提交块无损续算。
+> 上述 `8400×8400` 与 `43200×21600` 矩阵投影数据采自上方归档的工作站基准记录（录制于后续并行压缩与 SoA 投影内核优化之前，属保守基线）。
 
 ## 快速开始
 
-从 [GitHub Releases](https://github.com/foundanotusedname/maxent-turbo/releases) 下载对应运行包（[CI 验证状态](https://github.com/foundanotusedname/maxent-turbo/actions/workflows/ci.yml)）。
+从 [GitHub Releases](https://github.com/foundanotusedname/maxent-turbo/releases) 下载对应发行包。
 
 | 发行包 / 接口 | 运行要求 | 自动验证环境 |
 | --- | --- | --- |
-| 桌面端 ZIP（`zh-CN` / `en`） | Windows x64，内置 OpenJDK 21 | 发布前验证桌面启动与包清单完整性 |
-| `maxent-turbo-cli-v2.2.0.zip` | Java 8+，附 Windows 与 POSIX 启动脚本 | Windows 与 Ubuntu（Java 8、21） |
-| Python SDK (`maxent-matrix`) | Python 3.9+ 与 Java 8+ | Windows 与 Ubuntu 上的 Python 3.12 |
-| R 接口 (`maxentturbo`) | R 4.0+ 与 Java 8+ | Windows 与 Ubuntu 上的 R（Java 21） |
+| 桌面端便携包（`zh-CN` / `en`） | Windows x64（内置 OpenJDK 21） | 发布前校验包清单完整性与启动 |
+| 命令行发行包（`maxent-turbo-cli-v*.zip`） | Java 8+，附 Windows 与 POSIX 启动脚本 | Windows 与 Ubuntu（Java 8、21） |
+| Python SDK（`maxent-matrix`） | Python 3.9+ 与 Java 8+ | Windows 与 Ubuntu（Python 3.12） |
+| R 接口（`maxentturbo`） | R 4.0+ 与 Java 8+ | Windows 与 Ubuntu（Java 21） |
 
 ### 桌面端（Windows x64）
 
 解压便携包后直接双击根目录的 `MaxEnt Turbo.bat` 即可启动，无需额外安装 Java。
 
-### 命令行（预检 + 直接二值投影）
+### 命令行（预检 + 矩阵投影）
 
-解压 `maxent-turbo-cli-v2.2.0.zip`，确保 `java` 在 `PATH` 中（或已设置 `JAVA_HOME`）后运行：
+解压 CLI 发行包，确保 `java` 在 `PATH` 中（或已设置 `JAVA_HOME`）后运行：
 
 ```powershell
 # Windows
@@ -70,12 +81,12 @@
 ```
 
 ```sh
-# Linux / macOS
+# Linux / POSIX
 sh bin/maxent preflight templates/matrix_project_template.json
 sh bin/maxent matrix-project templates/matrix_project_template.json --progress-events
 ```
 
-### Python SDK (`maxent-matrix`)
+### Python SDK（`maxent-matrix`）
 
 ```bash
 python -m pip install "./python[rasterio]"
@@ -93,7 +104,7 @@ with result.to_rasterio("binary_p10", model_id="species-a", scenario_id="current
     suitable_mask = ds.read(1, masked=True)
 ```
 
-### R 接口 (`maxentturbo`)
+### R 接口（`maxentturbo`）
 
 ```r
 install.packages(c("jsonlite", "processx", "terra"))
@@ -121,9 +132,9 @@ result <- maxent_project(request, on_progress = TRUE)
 maxent_binary_products(result)
 ```
 
-### 从源码构建与验证
+### 从源码构建
 
-环境要求：**Python 3.9+** 与 **JDK 8+**（编译目标为 Java 8 字节码，无需下载 Maven/Gradle 外部依赖）。
+环境要求：**Python 3.9+** 与 **JDK 8+**（编译目标为 Java 8 字节码，无需下载 Maven/Gradle 外部依赖）：
 
 ```powershell
 # 1. 构建矩阵后端 CLI JAR
@@ -152,7 +163,7 @@ python scripts/package_matrix_release.py --jar build/maxent-matrix.jar
 ## 许可协议、来源与引用
 
 - **开源协议**：本项目基于 MIT 许可证发布（见 [LICENSE.md](LICENSE.md)），第三方库与桌面版随附运行时许可说明见 [license-summary.txt](license-summary.txt) 与 [license-3rd-party.txt](license-3rd-party.txt)。
-- **上游来源**：未修改的 Maxent 3.4.4 原版源码快照保留于 [upstream/Maxent/](upstream/Maxent/)（固定提交 `963d0114e05a39f92f832dfbe800c22442d9d8a6`，详情见 [upstream/provenance.json](upstream/provenance.json)）。
+- **上游参考基线**：未修改的 Maxent 3.4.4 源码快照保留于 [upstream/Maxent/](upstream/Maxent/)（提交 `963d0114e05a39f92f832dfbe800c22442d9d8a6`，详情见 [upstream/provenance.json](upstream/provenance.json)），仅作溯源与逐字节回归对照基准。
 - **学术引用**：如果在科研论文中使用 MaxEnt Turbo，请同时引用本仓库（[CITATION.cff](CITATION.cff)）与 Maxent 原始文献：
   - Phillips, S. J., Anderson, R. P., & Schapire, R. E. (2006). Maximum entropy modeling of species geographic distributions. *Ecological Modelling*, 190(3–4), 231–259.
   - Phillips, S. J., Anderson, R. P., Dudík, M., Schapire, R. E., & Blair, M. E. (2017). Opening the black box: an open-source release of Maxent. *Ecography*, 40(7), 887–893.
